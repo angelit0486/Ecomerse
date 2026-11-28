@@ -3,9 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
+import type { CrossPartDuplicate } from "@/lib/imports/error-report";
+
 import { hasPermission } from "@/server/auth/context";
 import { getStoreContextForPage } from "@/server/auth/store-context-page";
 import { callRpc } from "@/server/db/rpc";
+import { batchDuplicateSkus } from "@/server/imports/error-report";
 import { resumeQueue } from "@/server/jobs/run-now";
 import { log } from "@/server/observability/logger";
 import { createSupabaseServerClient } from "@/server/supabase/server";
@@ -197,6 +200,24 @@ export default async function ImportBatchPage({ params, searchParams }: Props) {
     pending.every((p) => live.get(p)?.status === "validated");
   if (committing !== undefined) resumeQueue("imports.batch");
 
+  // RM-12: un solo reporte del archivo. Filas con error de las partes sin aplicar y
+  // SKU repetidos entre partes (cada parte se valida sola: ninguna los ve).
+  const errorParts = numbers.filter(
+    (p) => live.get(p)?.status === "validated" && (live.get(p)?.totals?.errors ?? 0) > 0,
+  );
+  const errorRowsTotal = errorParts.reduce((sum, p) => sum + (live.get(p)?.totals?.errors ?? 0), 0);
+  let duplicates: CrossPartDuplicate[] = [];
+  if (editable && partsCount > 1 && numbers.some((p) => live.get(p)?.status === "validated")) {
+    try {
+      duplicates = await batchDuplicateSkus(supabase, ctx.store.id, live);
+    } catch (error) {
+      log.warn("imports.batch_duplicates_failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const stopPart = duplicates.length ? Math.min(...duplicates.map((d) => d.part)) : undefined;
+
   // Publicación de las partes ya aplicadas, sumada (Orden 10, mensaje 4).
   const appliedIds = applied.map((p) => live.get(p)!.id);
   const { data: runs, error: runsError } = appliedIds.length
@@ -381,6 +402,38 @@ export default async function ImportBatchPage({ params, searchParams }: Props) {
             : `Las partes ${listParts(pending)} no han cambiado`}{" "}
           nada todavía.
         </p>
+      ) : null}
+
+      {errorRowsTotal > 0 || duplicates.length > 0 ? (
+        <section
+          aria-labelledby="reporte"
+          className="space-y-2 rounded-md border border-danger p-3 text-sm"
+        >
+          <h2 id="reporte" className="font-semibold">
+            Errores del archivo
+          </h2>
+          {errorRowsTotal > 0 ? (
+            <p>
+              {n(errorRowsTotal)} {errorRowsTotal === 1 ? "fila" : "filas"} con error en{" "}
+              {errorParts.length === 1 ? "la parte" : "las partes"} {listParts(errorParts)}.
+            </p>
+          ) : null}
+          {duplicates.length > 0 ? (
+            <p role="alert">
+              {n(duplicates.length)} {duplicates.length === 1 ? "SKU repetido" : "SKU repetidos"}{" "}
+              entre partes (por ejemplo, {duplicates[0]!.sku} en las filas {duplicates[0]!.firstRow}{" "}
+              y {duplicates[0]!.row}). Si aplicas el lote así, se detendría en la parte {stopPart} y
+              las partes anteriores quedarían aplicadas. Corrige el archivo y vuelve a elegirlo aquí
+              abajo.
+            </p>
+          ) : null}
+          <a
+            href={`${base}/lote/${batch.id as string}/errores`}
+            className="inline-flex min-h-11 items-center underline"
+          >
+            Descargar todos los errores del archivo (CSV)
+          </a>
+        </section>
       ) : null}
 
       <section aria-labelledby="partes" className="space-y-2">
