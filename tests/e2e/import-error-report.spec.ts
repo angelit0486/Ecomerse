@@ -109,7 +109,7 @@ test("C1: el CSV de errores trae las 1,500 filas con error, no solo 1,000", asyn
   const lines = dataLines(csv);
   expect(csv).toContain("fila,errores,handle");
   expect(lines).toHaveLength(1500);
-  // En orden de fila: la primera es la fila 2 (rep-1) y la última la 2001 (rep-1999).
+  // En orden de fila: la primera es la fila 2 (rep-1) y la última la 2000 (rep-1999).
   expect(lines[0]).toMatch(/^2,/);
   expect(lines.at(-1)).toMatch(/^2000,.*rep-1999/);
   await expectNoSeriousA11yViolations(page);
