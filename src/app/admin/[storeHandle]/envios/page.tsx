@@ -4,10 +4,13 @@ import { notFound } from "next/navigation";
 import { centsToInput } from "@/lib/money/format";
 import { hasPermission } from "@/server/auth/context";
 import { getStoreContextForPage } from "@/server/auth/store-context-page";
+import { callRpc } from "@/server/db/rpc";
 import { createSupabaseServerClient } from "@/server/supabase/server";
 import { EmptyState } from "@/ui/primitives/empty-state";
 
 import { DeleteButton, QuickNationalForm, RateForm, ZoneForm } from "./forms";
+import type { CarrierSettings } from "./skydropx-actions";
+import { SkydropxPanel } from "./skydropx-panel";
 
 export const metadata: Metadata = { title: "Envíos" };
 
@@ -47,6 +50,19 @@ export default async function ShippingPage({ params }: Props) {
   if (error) throw error;
   const zones = (data ?? []) as Zone[];
   const h = ctx.store.handle;
+  // ADR-074: cuenta de Skydropx (solo con shipping.manage). Si la lectura falla,
+  // se dice en vez de esconder la sección.
+  let carrier: CarrierSettings | null = null;
+  let carrierError = false;
+  if (canEdit) {
+    try {
+      carrier = await callRpc<CarrierSettings>(supabase, "shipping_carrier_get", {
+        p_store_id: ctx.store.id,
+      });
+    } catch {
+      carrierError = true;
+    }
+  }
 
   return (
     <section className="space-y-6">
@@ -57,6 +73,13 @@ export default async function ShippingPage({ params }: Props) {
           comprador ve las tarifas activas de la zona de su dirección antes de pagar.
         </p>
       </header>
+      {carrier ? <SkydropxPanel storeHandle={h} settings={carrier} /> : null}
+      {carrierError ? (
+        <p role="alert" className="rounded-md border border-border p-4 text-sm text-danger">
+          No pudimos cargar tu cuenta de Skydropx. Recarga la página; tus tarifas fijas siguen
+          funcionando.
+        </p>
+      ) : null}
       {canEdit ? (
         <QuickNationalForm
           storeHandle={h}

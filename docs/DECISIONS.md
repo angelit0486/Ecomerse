@@ -2245,3 +2245,28 @@ Documento completo: [`docs/plan/ADR-066-venta-de-mostrador.md`](plan/ADR-066-ven
     - Con la simulación: CLS 0.0016.
     - `storefront-look.spec.ts`: 17 de 17 normal y 17 de 17 con la simulación (incluye desbordes en todos los anchos).
     - Suite E2E completa antes de publicar.
+
+## 48. Envíos automáticos con Skydropx (2026-12-03)
+
+### ADR-074 — Skydropx de punta a punta: cotizar, comprar la guía y rastrear · **APROBADO por el propietario el 2026-12-03** (pide «lo más automatizado posible»). Amplía ADR-057.
+
+- **Decisiones del propietario (2026-12-03):**
+  1. **Alcance: todo el ciclo.** Cotización en vivo en el checkout, compra automática de la guía al confirmarse el pago y rastreo automático.
+  2. **Si Skydropx falla: tarifas fijas de respaldo.** El checkout nunca se queda sin opciones de envío por culpa del proveedor.
+  3. Cada etapa se guarda con commit y push en `audit/skydropx-envios`, rama que Vercel no despliega. No se toca la rama que sirve las tiendas demo.
+- **Cómo se reparte (cuatro etapas, cada una con migración propia, pgTAP y pruebas unitarias):**
+  1. **E1, conectar la cuenta (migración 20261203000100).** La tienda pega su Client ID y Client Secret. El servidor los comprueba pidiendo un token a Skydropx y solo entonces los guarda cifrados. La tienda también da la dirección de su bodega y su paquete típico, y enciende o apaga dos interruptores: «cotizar en el checkout» y «comprar la guía al confirmarse el pago». Ambos nacen apagados y no se pueden encender sin cuenta y bodega.
+  2. **E2, cotizar en el checkout.** El servidor cotiza fuera de transacción y guarda la cotización 24 h. El comprador elige una paquetería y la base toma el precio de esa cotización guardada, nunca del navegador (regla 8). Si Skydropx no responde a tiempo, se muestran las tarifas fijas.
+  3. **E3, guía automática.** Al confirmarse el pago, un job compra la guía con idempotencia por pedido y fuera de transacción. Guarda el número, la paquetería y la etiqueta.
+  4. **E4, rastreo.** Skydropx no documenta webhooks (docs/plan/SKYDROPX.md), así que un job consulta el rastreo y marca «enviado» y «entregado».
+- **Reglas que se mantienen:**
+  - Las llaves van en `system.carrier_credentials`, que tiene RLS forzado y ningún grant. Solo las leen funciones `system.*` del worker.
+  - Las llaves se cifran con AES-256-GCM y `PAYMENT_CREDENTIALS_KEY`. El sobre está ligado a la tienda y al campo (`skydropx:<tienda>:client_id`), así que una llave copiada a otra tienda o a otro campo no se abre.
+  - El panel solo ve los últimos 4 caracteres del Client ID. La auditoría registra conectar, guardar y desconectar, sin llaves.
+  - `shipping.manage` es necesario para ver o cambiar cualquier cosa de esta sección.
+  - La bandera `skydropx_shipping` es el interruptor de la plataforma. Está encendida por omisión y su kill switch lo apaga en todas las tiendas. En cada tienda mandan sus propios interruptores, que nacen apagados.
+- **[NO VERIFICADO] sin cuenta de pruebas:**
+  - el host de sandbox (`sb-pro.skydropx.com`, tomado de una copia de terceros);
+  - el cuerpo exacto de `POST /api/v1/shipments`.
+  - Las pruebas usan un Skydropx simulado. Antes de E3 con dinero real hay que probar con las llaves de sandbox de la tienda; se piden por el formulario seguro del entorno, nunca en el chat.
+- **Reversa:** `scripts/ops/reversa/20261203000100_skydropx_carrier.reversa.sql`. Borra la configuración y las llaves (las tiendas volverían a conectar). No toca pedidos ni tarifas fijas.
