@@ -36,13 +36,16 @@ export interface CartLine {
 }
 
 export interface ShippingOption {
+  /** Tarifa fija o, si type = "carrier", cotización de Skydropx guardada (ADR-074). */
   rate_id: string;
   name: string;
-  type: "flat" | "free_over" | "pickup";
+  type: "flat" | "free_over" | "pickup" | "carrier";
   price: number;
   free_over_subtotal: number | null;
   est_days_min: number | null;
   est_days_max: number | null;
+  carrier?: string;
+  service?: string;
 }
 
 export interface Address {
@@ -68,7 +71,14 @@ export interface CartView {
   discount: { code: string; status: string; amount: number } | null;
   discount_code: string | null;
   shipping:
-    | { status: "ok"; rate_id: string; name: string; price: number }
+    | {
+        status: "ok";
+        /** Null con una cotización de paquetería: entonces manda option_id. */
+        rate_id: string | null;
+        option_id?: string;
+        name: string;
+        price: number;
+      }
     | { status: "address_required" | "rate_required" | "unavailable" | "not_required" };
   shipping_options: ShippingOption[];
   shipping_rate_id: string | null;

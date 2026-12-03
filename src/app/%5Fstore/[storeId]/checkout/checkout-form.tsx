@@ -147,7 +147,10 @@ export function CheckoutForm({
   function markEdited(event: FormEvent<HTMLFormElement>) {
     markEditedName((event.target as HTMLInputElement).name);
   }
-  const savedRate = cart.shipping.status === "ok" ? cart.shipping.rate_id : cart.shipping_rate_id;
+  const savedRate =
+    cart.shipping.status === "ok"
+      ? (cart.shipping.option_id ?? cart.shipping.rate_id)
+      : cart.shipping_rate_id;
   // Con el interruptor, una tarifa guardada que ya no se ofrece (se desactivó o
   // cambió la dirección) no deja el formulario sin marcar si queda una sola.
   const selectedRate =
@@ -479,7 +482,10 @@ export function CheckoutForm({
                     {o.est_days_min != null && o.est_days_max != null ? (
                       <span className="text-[var(--sf-muted)]">
                         {" "}
-                        · {o.est_days_min}–{o.est_days_max} días
+                        ·{" "}
+                        {o.est_days_min === o.est_days_max
+                          ? `${o.est_days_max} ${o.est_days_max === 1 ? "día" : "días"}`
+                          : `${o.est_days_min}–${o.est_days_max} días`}
                       </span>
                     ) : null}
                     {o.type === "pickup" && pickup ? (

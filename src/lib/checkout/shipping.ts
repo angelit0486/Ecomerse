@@ -7,7 +7,7 @@
  */
 export interface RateOption {
   rate_id: string;
-  type: "flat" | "free_over" | "pickup";
+  type: "flat" | "free_over" | "pickup" | "carrier";
   price: number;
   free_over_subtotal: number | null;
 }

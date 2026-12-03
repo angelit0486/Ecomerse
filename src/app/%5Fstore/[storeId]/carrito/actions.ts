@@ -30,6 +30,7 @@ import {
 } from "@/server/storefront/checkout";
 import { getStorefront } from "@/server/storefront/context";
 import { storeFlags } from "@/server/storefront/flags";
+import { ensureLiveQuotes } from "@/server/storefront/live-quotes";
 
 /**
  * Acciones del carrito y el checkout (GATE0 §17.2). La tienda se verifica con la
@@ -265,16 +266,36 @@ export async function checkout(
   }
   let preselected: string | null = null;
   try {
-    const cart = await setCartDetails(s.id, {
+    const details = {
       email: email || null,
       ...(requiresShipping ? { shipping_address: addressFrom(formData) } : {}),
-      ...(rate ? { shipping_rate_id: rate } : {}),
-    });
+    };
+    let cart: Awaited<ReturnType<typeof setCartDetails>>;
+    try {
+      cart = await setCartDetails(s.id, {
+        ...details,
+        ...(rate ? { shipping_rate_id: rate } : {}),
+      });
+    } catch (error) {
+      // ADR-074: una cotización vencida o reemplazada ya no se acepta; se guarda
+      // la dirección y abajo se cotiza de nuevo y se preselecciona otra opción.
+      const e = toAppError(error);
+      if (!rate || e.code !== "validation_failed" || dbDetail(e) !== "shipping_rate_id")
+        throw error;
+      cart = await setCartDetails(s.id, details);
+    }
+    // ADR-074: con Skydropx encendido, el servidor cotiza para esta dirección
+    // (fuera de transacción; si falla, siguen las tarifas fijas) y la base
+    // guarda los precios. Solo ocurre si cambió el CP o el peso, o venció.
+    if (cart.requires_shipping && (await ensureLiveQuotes(s.id, cart.cart_id)) === "quoted") {
+      // Precios nuevos: la base soltó la opción anterior; se lee de nuevo.
+      cart = (await getCart(s.id)) ?? cart;
+    }
     // Sin tarifa elegida se preselecciona la de menor costo efectivo para este
     // carrito (F9-T03, Gate F9: «gratis desde» cuenta como gratis si ya se
     // alcanzó; recoger en tienda solo si no hay otra). La elige el servidor
     // entre las opciones de la base; el total lo vuelve a calcular la base.
-    if (!rate && cart.shipping.status === "rate_required") {
+    if (cart.shipping.status === "rate_required") {
       const best = preferredRate(cart.shipping_options, cart);
       if (best) {
         await setCartDetails(s.id, { shipping_rate_id: best.rate_id });
@@ -312,7 +333,8 @@ export async function checkout(
       ? { phone: normalizePhone(text(formData, "phone", 40)) }
       : {}),
     ...(requiresShipping ? { shipping_address: addressFrom(formData) } : {}),
-    ...(rate ? { shipping_rate_id: rate } : {}),
+    // La forma de envío ya quedó guardada en el carrito (arriba): puede ser una
+    // cotización de Skydropx, que no es una tarifa fija (orders.shipping_rate_id).
     ...(text(formData, "customer_note", 1000)
       ? { customer_note: text(formData, "customer_note", 1000) }
       : {}),

@@ -2270,3 +2270,11 @@ Documento completo: [`docs/plan/ADR-066-venta-de-mostrador.md`](plan/ADR-066-ven
   - el cuerpo exacto de `POST /api/v1/shipments`.
   - Las pruebas usan un Skydropx simulado. Antes de E3 con dinero real hay que probar con las llaves de sandbox de la tienda; se piden por el formulario seguro del entorno, nunca en el chat.
 - **Reversa:** `scripts/ops/reversa/20261203000100_skydropx_carrier.reversa.sql`. Borra la configuración y las llaves (las tiendas volverían a conectar). No toca pedidos ni tarifas fijas.
+- **E2 implementada (migración 20261203000200, 2026-12-03):**
+  - **Cuándo se cotiza.** Al pulsar «Calcular envío» (o al confirmar), el servidor guarda la dirección y pregunta a la base si hace falta cotizar (`system.carrier_quote_request`). Solo se cotiza si cambió el CP o el peso, o si la última respuesta tiene más de 12 h.
+  - **Cómo se cotiza.** La llamada a Skydropx va fuera de transacción, con un plazo de 8 s para el comprador. La respuesta se guarda con `system.carrier_save_quotes`: tarifas en centavos, válidas 12 h, ligadas al carrito, al CP y al peso.
+  - **El precio.** El comprador elige una cotización por su id. `cart_set_details` solo acepta cotizaciones vigentes de ese mismo carrito, y el total sale de la fila guardada (regla 8).
+  - **Qué opciones se muestran.** Con precios de paquetería, de las tarifas fijas quedan «recoger en tienda» y el envío gratis ya alcanzado; las demás tarifas fijas quedan de respaldo. Si Skydropx falla, tarda o no da tarifas, el checkout muestra todas las tarifas fijas.
+  - **Límites.** Tras un fallo se esperan 2 minutos antes de reintentar, y cada carrito tiene un máximo de 8 consultas por hora. Skydropx admite 2 solicitudes por segundo por cuenta.
+  - **El pedido.** `orders.shipping_rate_id` queda vacío (sigue apuntando solo a tarifas fijas). La foto inmutable del envío guarda la paquetería, el servicio, `provider_rate_id` y `quotation_id`, que E3 usa para comprar la guía.
+  - **Preselección.** Sin opción elegida, o si la elegida venció, el checkout preselecciona la más barata. Si eso ocurre al confirmar, pide revisar el total antes de pagar.
