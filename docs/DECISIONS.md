@@ -2278,3 +2278,17 @@ Documento completo: [`docs/plan/ADR-066-venta-de-mostrador.md`](plan/ADR-066-ven
   - **Límites.** Tras un fallo se esperan 2 minutos antes de reintentar, y cada carrito tiene un máximo de 8 consultas por hora. Skydropx admite 2 solicitudes por segundo por cuenta.
   - **El pedido.** `orders.shipping_rate_id` queda vacío (sigue apuntando solo a tarifas fijas). La foto inmutable del envío guarda la paquetería, el servicio, `provider_rate_id` y `quotation_id`, que E3 usa para comprar la guía.
   - **Preselección.** Sin opción elegida, o si la elegida venció, el checkout preselecciona la más barata. Si eso ocurre al confirmar, pide revisar el total antes de pagar.
+- **E3 implementada (migración 20261203000300, 2026-12-03):**
+  - **Cuándo se compra.** Un trigger en `orders` actúa cuando el pago pasa a «pagado», venga del webhook, de la reconciliación o del pago manual. Si el envío elegido es de Skydropx y la tienda encendió «Comprar la guía», crea la fila en `public.shipping_labels` y encola `shipping.purchase_label`, con dedupe por pedido: una guía por pedido.
+  - **Nunca dos compras.**
+    - El worker marca la guía «purchasing» justo antes del `POST /api/v1/shipments`, y solo una ejecución puede hacerlo.
+    - Si no llega respuesta (red, tiempo o 5xx), no se sabe si Skydropx cobró. La guía pasa a «revisar en Skydropx» y no se reintenta sola.
+    - Un 4xx sí es un rechazo seguro: se recotiza y se compra el mismo servicio de la misma paquetería, una sola vez. Si ya no existe, falla sin comprar otro.
+  - **Con la guía lista.** `system.carrier_label_save` registra el envío de todo lo pendiente con actor «system»: inventario, estado «surtido», evento y correo «va en camino». Es el mismo efecto que «Surtir y enviar». Si Skydropx crea la guía pero aún no da número ni etiqueta, el job vuelve después solo a consultarla.
+  - **Cuándo no se compra.** Si el envío ya se registró a mano, si el pedido lo despacha un proveedor, si se canceló o si la compra automática se apagó, la guía queda «sin comprar» y el panel lo explica.
+  - **Panel.**
+    - El pedido muestra la guía: estado, paquetería, número, costo, «Descargar etiqueta» y «Rastrear».
+    - Ante un fallo o un resultado incierto, el pedido pide atención. «Volver a comprar la guía» requiere `orders.fulfill`; tras un resultado incierto pide confirmar que se revisó Skydropx. Nunca se ofrece si Skydropx ya dio número de envío.
+  - **Carta Porte.** En Envíos, la tienda puede guardar la clave SAT del producto y la del embalaje, y se mandan con cada guía. Vacías, no se mandan.
+  - **[NO VERIFICADO]** El cuerpo y la respuesta de `POST /api/v1/shipments` y `GET /api/v1/shipments/{id}`. El lector acepta la forma JSON:API y una plana, y no se sabe si Carta Porte es obligatoria. Todo se probó con un Skydropx simulado. Antes de encender las guías con dinero real, falta una compra de prueba con llaves de sandbox.
+  - **Reversa:** `scripts/ops/reversa/20261203000300_skydropx_labels.reversa.sql`. Borra el registro de guías y la Carta Porte; los envíos registrados, los pedidos y su historial se conservan.

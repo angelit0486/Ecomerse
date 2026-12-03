@@ -13,6 +13,7 @@ import { nativeControl } from "../productos/styles";
 import {
   connectSkydropxAccount,
   disconnectSkydropx,
+  saveSkydropxCartaPorte,
   saveSkydropxSettings,
   type CarrierSettings,
 } from "./skydropx-actions";
@@ -50,6 +51,7 @@ export function SkydropxPanel({
       ) : null}
       <AccountStatus storeHandle={storeHandle} settings={settings} />
       <SettingsForm storeHandle={storeHandle} settings={settings} />
+      {settings.connected ? <CartaPorteForm storeHandle={storeHandle} settings={settings} /> : null}
     </section>
   );
 }
@@ -338,6 +340,67 @@ function SettingsForm({
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" loading={pending}>
           Guardar envíos con Skydropx
+        </Button>
+        <FormFeedback state={state} />
+      </div>
+    </form>
+  );
+}
+
+function CartaPorteForm({
+  storeHandle,
+  settings,
+}: {
+  storeHandle: string;
+  settings: CarrierSettings;
+}) {
+  const [state, action, pending] = useSafeActionState<FormState, FormData>(
+    saveSkydropxCartaPorte.bind(null, storeHandle),
+    {},
+  );
+  const cp = settings.carta_porte ?? { consignment_note: null, package_type: null };
+  const v = (k: "consignment_note" | "package_type") => state.values?.[k] ?? cp[k] ?? "";
+  return (
+    <form action={action} className="space-y-3 border-t border-border pt-4" noValidate>
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-semibold">Carta Porte de tus guías</legend>
+        <p className="text-sm text-fg-muted">
+          Algunas paqueterías piden las claves del SAT para generar la guía. Escribe las que usas en
+          Skydropx; si las dejas vacías no se mandan y, si la paquetería las exige, la guía del
+          pedido te avisará para que la compres en Skydropx.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Clave SAT del producto"
+            id="skydropx-consignment-note"
+            hint="8 dígitos, la del catálogo del SAT que usas en Skydropx"
+            error={state.fields?.consignment_note}
+          >
+            {(c) => (
+              <Input
+                {...c}
+                name="consignment_note"
+                defaultValue={v("consignment_note")}
+                maxLength={8}
+                inputMode="numeric"
+              />
+            )}
+          </Field>
+          <Field
+            label="Clave de embalaje"
+            id="skydropx-package-type"
+            hint="P. ej. 4G (caja de cartón)"
+            error={state.fields?.package_type}
+          >
+            {(c) => (
+              <Input {...c} name="package_type" defaultValue={v("package_type")} maxLength={4} />
+            )}
+          </Field>
+        </div>
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="secondary" loading={pending}>
+          Guardar Carta Porte
         </Button>
         <FormFeedback state={state} />
       </div>

@@ -21,12 +21,12 @@ with tipos_nuevos(tipo) as (
     'payment.after_cancel', 'payment.expire_checkout', 'payment.external_reversal',
     'payment.failed', 'payment.late_without_stock', 'payment.pending', 'payments.reconcile',
     'platform.health_check', 'privacy.purge_anonymized', 'rate_limits.purge', 'refund.execute',
-    'refund.succeeded', 'return.approved', 'return.rejected', 'return.requested',
+    'refund.succeeded', 'return.approved', 'return.rejected', 'return.requested', 'shipping.purchase_label',
     'stores.weekly_summary', 'tenant.owner_notice'
   ]::text[])
 )
 select 'versión del esquema' as comprobacion, public.app_schema_version() as valor,
-       '20261203000200' as esperado, public.app_schema_version() = '20261203000200' as ok,
+       '20261203000300' as esperado, public.app_schema_version() = '20261203000300' as ok,
        'detener' as categoria
 union all
 select 'lecturas de Inicio (0100) solo para authenticated',

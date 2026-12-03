@@ -213,7 +213,7 @@ select is((select count(*)::int from (select tests.details('a', 'a2', '{}'::json
              jsonb_array_elements(v -> 'shipping_options') o where o ->> 'type' = 'carrier'), 0,
           'con la plataforma pausada no se ofrecen cotizaciones');
 
-select is(public.app_schema_version(), '20261203000200', 'versión de la base');
+select is(public.app_schema_version(), '20261203000300', 'versión de la base');
 
 select * from finish();
 rollback;

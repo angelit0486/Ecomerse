@@ -279,6 +279,30 @@ export async function markDelivered(
   done(storeHandle, orderId, "entregado");
 }
 
+// ADR-074, etapa 3: volver a comprar la guía de Skydropx tras un rechazo o tras
+// revisar en Skydropx que no se compró.
+export async function retryShippingLabel(
+  storeHandle: string,
+  orderId: string,
+  _: FormState,
+): Promise<FormState> {
+  if (!uuid.safeParse(orderId).success) return { error: "Pedido no válido." };
+  try {
+    const { supabase, storeId } = await storeClient(storeHandle);
+    await callRpc(supabase, "orders_retry_shipping_label", {
+      p_store_id: storeId,
+      p_order_id: orderId,
+    });
+  } catch (error) {
+    return rpcFailure(
+      error,
+      "No se puede reintentar: la guía ya se compró o la compra automática está apagada en Envíos.",
+      {},
+    );
+  }
+  done(storeHandle, orderId, "guia");
+}
+
 export async function cancelOrder(
   storeHandle: string,
   orderId: string,

@@ -18,7 +18,7 @@ with tipos_nuevos(tipo) as (
     'payment.after_cancel', 'payment.expire_checkout', 'payment.external_reversal',
     'payment.failed', 'payment.late_without_stock', 'payment.pending', 'payments.reconcile',
     'platform.health_check', 'privacy.purge_anonymized', 'rate_limits.purge', 'refund.execute',
-    'refund.succeeded', 'return.approved', 'return.rejected', 'return.requested',
+    'refund.succeeded', 'return.approved', 'return.rejected', 'return.requested', 'shipping.purchase_label',
     'stores.weekly_summary', 'tenant.owner_notice'
   ]::text[])
 )

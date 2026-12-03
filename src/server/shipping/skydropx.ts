@@ -6,7 +6,9 @@
  * transacción de base de datos (§44.10). El cuerpo de error nunca sale de aquí.
  *
  * [NO VERIFICADO contra el sandbox]: el envoltorio `quotation` del cuerpo de la
- * cotización y el host de sandbox. Se confirman con la cuenta de pruebas.
+ * cotización, el host de sandbox y TODO el cuerpo y la respuesta de
+ * `POST /api/v1/shipments` (la página oficial se corta antes; ADR-074, etapa 3).
+ * Se confirman con la cuenta de pruebas.
  */
 import { AppError } from "@/server/errors";
 import { ProviderHttpError } from "@/server/payments/provider";
@@ -52,6 +54,29 @@ export interface ShippingRate {
   /** Centavos. */
   total: number;
   currency: string;
+}
+
+/** Remitente o destinatario de una guía (además de la dirección de la cotización). */
+export interface SkydropxParty extends SkydropxAddress {
+  name: string;
+  company?: string;
+  phone: string;
+  email?: string;
+  street: string;
+  reference?: string;
+}
+
+/** Estado de una guía en Skydropx. `pending`: creada, sin número ni etiqueta todavía. */
+export interface SkydropxShipment {
+  shipmentId: string;
+  status: "ready" | "pending" | "failed";
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  labelUrl: string | null;
+  carrier: string | null;
+  service: string | null;
+  /** Centavos, si Skydropx lo informa. */
+  total: number | null;
 }
 
 interface Config {
@@ -155,6 +180,73 @@ const parcel = (p: SkydropxParcel) => {
   return { length: p.lengthCm, width: p.widthCm, height: p.heightCm, weight: p.weightKg };
 };
 
+const TRACKING_RE = /^[A-Za-z0-9 -]{3,60}$/;
+const HTTPS_RE = /^https:\/\/[^\s<>"]+$/;
+const SAT_RE = /^[0-9]{8}$/;
+const PACKAGE_RE = /^[0-9A-Z]{2,4}$/;
+
+const text = (v: unknown, max: number) =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+const https = (v: unknown, max: number) =>
+  typeof v === "string" && HTTPS_RE.test(v) && v.length <= max ? v : null;
+
+const party = (p: SkydropxParty) => {
+  const phone = p.phone.replace(/[^0-9]/g, "");
+  if (!p.name.trim() || !p.street.trim() || phone.length < 10 || phone.length > 13) {
+    throw new AppError("validation_failed", "Falta nombre, calle o teléfono para la guía.");
+  }
+  return {
+    ...address(p),
+    name: p.name.trim().slice(0, 80),
+    company: (p.company?.trim() || p.name.trim()).slice(0, 80),
+    phone,
+    email: p.email?.trim().slice(0, 254) || undefined,
+    street1: p.street.trim().slice(0, 100),
+    reference: (p.reference?.trim() || "Sin referencias").slice(0, 100),
+  };
+};
+
+type JsonObject = Record<string, unknown>;
+const obj = (v: unknown): JsonObject =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as JsonObject) : {};
+
+/**
+ * Lee la guía de la respuesta de Skydropx. Acepta la forma JSON:API
+ * (`data.attributes` + `included` de tipo package) y una forma plana, porque
+ * la respuesta exacta no está verificada [NO VERIFICADO].
+ */
+export function parseShipment(json: unknown): SkydropxShipment {
+  const root = obj(json);
+  const data = Object.keys(obj(root.data)).length > 0 ? obj(root.data) : root;
+  const attrs = { ...data, ...obj(data.attributes) };
+  const id =
+    typeof data.id === "string" ? data.id : typeof data.id === "number" ? String(data.id) : "";
+  if (!ID_RE.test(id)) throw new AppError("provider_error");
+  const packages = [
+    ...(Array.isArray(root.included) ? root.included : []),
+    ...(Array.isArray(attrs.packages) ? attrs.packages : []),
+  ]
+    .map(obj)
+    .filter((p) => p.type === undefined || p.type === "package" || p.type === "packages")
+    .map((p) => ({ ...p, ...obj(p.attributes) }));
+  const pkg = packages.find((p) => text(p.tracking_number, 60)) ?? packages[0] ?? {};
+  const tracking = text(pkg.tracking_number ?? attrs.tracking_number, 60);
+  const workflow = String(attrs.workflow_status ?? attrs.status ?? "").toLowerCase();
+  const trackingNumber = tracking && TRACKING_RE.test(tracking) ? tracking : null;
+  const labelUrl = https(pkg.label_url ?? attrs.label_url, 1000);
+  const failed = ["failed", "error", "cancelled", "canceled"].includes(workflow);
+  return {
+    shipmentId: id,
+    status: failed ? "failed" : trackingNumber && labelUrl ? "ready" : "pending",
+    trackingNumber,
+    trackingUrl: https(pkg.tracking_url_provider ?? pkg.tracking_url ?? attrs.tracking_url, 500),
+    labelUrl,
+    carrier: text(attrs.carrier_name ?? attrs.provider_display_name ?? attrs.carrier, 80),
+    service: text(attrs.service ?? attrs.provider_service_name, 80),
+    total: toCents(attrs.total ?? attrs.cost),
+  };
+}
+
 export class SkydropxApi {
   private tokens = new Map<string, { token: string; expiresAt: number }>();
 
@@ -253,5 +345,47 @@ export class SkydropxApi {
       await sleep(opts.intervalMs ?? 1_000);
     }
     return { quotationId: id, rates: [] };
+  }
+
+  /**
+   * Compra la guía con una tarifa ya cotizada. Se descuenta del saldo de la
+   * cuenta de la tienda. Llamar SOLO tras marcar la guía «purchasing»: si la
+   * respuesta no llega, no se sabe si se compró.
+   */
+  async createShipment(
+    c: SkydropxCredentials,
+    input: {
+      rateId: string;
+      from: SkydropxParty;
+      to: SkydropxParty;
+      consignmentNote?: string | null;
+      packageType?: string | null;
+      reference?: string;
+    },
+  ): Promise<SkydropxShipment> {
+    if (!ID_RE.test(input.rateId)) throw new AppError("validation_failed", "Tarifa inválida.");
+    const pkg: Record<string, unknown> = { package_number: "1" };
+    if (input.consignmentNote && SAT_RE.test(input.consignmentNote)) {
+      pkg.consignment_note = input.consignmentNote;
+    }
+    if (input.packageType && PACKAGE_RE.test(input.packageType))
+      pkg.package_type = input.packageType;
+    const json = await this.json<unknown>(c, "POST", "/api/v1/shipments", {
+      shipment: {
+        rate_id: input.rateId,
+        printing_format: "standard",
+        address_from: party(input.from),
+        address_to: party(input.to),
+        packages: [pkg],
+        ...(input.reference ? { reference: input.reference.slice(0, 40) } : {}),
+      },
+    });
+    return parseShipment(json);
+  }
+
+  /** Consulta una guía ya creada (número y etiqueta pueden llegar después). */
+  async getShipment(c: SkydropxCredentials, shipmentId: string): Promise<SkydropxShipment> {
+    if (!ID_RE.test(shipmentId)) throw new AppError("validation_failed", "Guía inválida.");
+    return parseShipment(await this.json<unknown>(c, "GET", `/api/v1/shipments/${shipmentId}`));
   }
 }

@@ -28,6 +28,8 @@ import {
 import { createRetentionHandlers } from "@/server/maintenance/retention";
 import { createHealthHandlers } from "@/server/platform/health-handlers";
 import { createStorageAdmin } from "@/server/privileged/storage-admin";
+import { parseKey } from "@/server/security/secret-box";
+import { createShippingLabelHandlers } from "@/server/shipping/handlers";
 import { createPurgeHandlers } from "@/server/privacy/purge-anonymized";
 import { invalidateStore } from "@/server/storefront/cache";
 import { storeOrigin } from "@/server/storefront/seo";
@@ -121,7 +123,22 @@ const domains = () => {
   });
 };
 
+// ADR-074, etapa 3: guía de Skydropx al confirmarse el pago.
+const shippingLabels = () =>
+  createShippingLabelHandlers(() => {
+    const env = serverEnv();
+    if (!env.PAYMENT_CREDENTIALS_KEY) return null;
+    return {
+      db: workerDb(),
+      key: parseKey(env.PAYMENT_CREDENTIALS_KEY),
+      previousKey: env.PAYMENT_CREDENTIALS_KEY_PREVIOUS
+        ? parseKey(env.PAYMENT_CREDENTIALS_KEY_PREVIOUS)
+        : null,
+    };
+  });
+
 const handlers: Array<[string, JobHandler]> = [
+  ["shipping.purchase_label", lazy("shipping.purchase_label", shippingLabels)],
   ["access.invitation_email", lazy("access.invitation_email", notifications)],
   ["access.support_access_notice", lazy("access.support_access_notice", notifications)],
   ["tenant.owner_notice", lazy("tenant.owner_notice", notifications)],

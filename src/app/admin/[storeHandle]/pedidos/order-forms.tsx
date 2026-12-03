@@ -13,6 +13,7 @@ import {
   fulfillOrder,
   markDelivered,
   requestRefund,
+  retryShippingLabel,
   saveStaffNote,
 } from "./actions";
 import { useSafeActionState } from "@/ui/use-safe-action-state";
@@ -208,6 +209,43 @@ export function DeliveredButton({
       <Button type="submit" size="sm" variant="secondary" loading={pending}>
         Marcar entregado
       </Button>
+      <FormFeedback state={state} />
+    </form>
+  );
+}
+
+export function RetryLabelButton({
+  storeHandle,
+  orderId,
+  confirm,
+}: {
+  storeHandle: string;
+  orderId: string;
+  /** Tras un resultado incierto: pedir que confirme que revisó Skydropx. */
+  confirm: boolean;
+}) {
+  const [state, action, pending] = useSafeActionState<FormState>(
+    retryShippingLabel.bind(null, storeHandle, orderId),
+    {},
+  );
+  return (
+    <form action={action} className="inline-flex flex-wrap items-center gap-2">
+      {confirm ? (
+        <ConfirmButton
+          size="sm"
+          variant="secondary"
+          loading={pending}
+          question="¿Ya revisaste en Skydropx que esta guía no se compró?"
+          confirmLabel="Sí, comprarla"
+          detail="Si ya se compró, comprarla otra vez te cobra dos guías."
+        >
+          Volver a comprar la guía
+        </ConfirmButton>
+      ) : (
+        <Button type="submit" size="sm" variant="secondary" loading={pending}>
+          Volver a comprar la guía
+        </Button>
+      )}
       <FormFeedback state={state} />
     </form>
   );

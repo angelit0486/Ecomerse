@@ -26,6 +26,8 @@ export interface CarrierSettings {
   parcel: { length_cm: number; width_cm: number; height_cm: number; weight_g: number };
   live_rates_enabled: boolean;
   auto_labels_enabled: boolean;
+  /** Carta Porte que se manda con cada guía (vacío = no se manda). */
+  carta_porte?: { consignment_note: string | null; package_type: string | null };
 }
 
 const base = (h: string) => `/admin/${h}/envios`;
@@ -36,6 +38,8 @@ const FIELD_MESSAGES: Record<string, string> = {
     "Completa la bodega: nombre, teléfono de 10 dígitos, calle y número, colonia, ciudad, estado y un CP de 5 dígitos.",
   parcel: "Las medidas van de 1 a 300 cm, en números enteros.",
   weight: "El peso va de 1 a 70,000 gramos.",
+  consignment_note: "La clave SAT del producto tiene 8 dígitos (por ejemplo 53102400).",
+  package_type: "La clave de embalaje tiene de 2 a 4 letras o números (por ejemplo 4G).",
 };
 
 function failure(error: unknown, values?: Record<string, string>): FormState {
@@ -178,4 +182,41 @@ export async function disconnectSkydropx(storeHandle: string, _: FormState): Pro
     ok: true,
     message: "Cuenta desconectada. El checkout vuelve a usar solo tus tarifas fijas.",
   };
+}
+
+/** Carta Porte (ADR-074, etapa 3): claves SAT que viajan con cada guía. */
+export async function saveSkydropxCartaPorte(
+  storeHandle: string,
+  _: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const values = formValues(formData, ["consignment_note", "package_type"]);
+  const note = (values.consignment_note ?? "").trim();
+  const pack = (values.package_type ?? "").trim().toUpperCase();
+  if (note && !/^\d{8}$/.test(note)) {
+    return {
+      error: FIELD_MESSAGES.consignment_note,
+      fields: { consignment_note: FIELD_MESSAGES.consignment_note! },
+      values,
+    };
+  }
+  if (pack && !/^[0-9A-Z]{2,4}$/.test(pack)) {
+    return {
+      error: FIELD_MESSAGES.package_type,
+      fields: { package_type: FIELD_MESSAGES.package_type! },
+      values,
+    };
+  }
+  try {
+    const { supabase, storeId } = await storeClient(storeHandle);
+    await callRpc(supabase, "shipping_carrier_save_carta_porte", {
+      p_store_id: storeId,
+      p_consignment_note: note || null,
+      p_package_type: pack || null,
+    });
+  } catch (error) {
+    return failure(error, values);
+  }
+  revalidatePath(base(storeHandle));
+  return { ok: true, message: "Carta Porte guardada." };
 }

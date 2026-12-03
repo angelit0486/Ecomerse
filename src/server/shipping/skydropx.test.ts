@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizeRates, SkydropxApi, SkydropxHttpError, toCents } from "./skydropx";
+import { normalizeRates, parseShipment, SkydropxApi, SkydropxHttpError, toCents } from "./skydropx";
 
 // Tarifa tal como la muestra el ejemplo oficial de GET /api/v1/quotations/{id}.
 const officialRate = {
@@ -171,5 +171,99 @@ describe("toCents sin aritmética de punto flotante (regla 14; revisión 2026-11
     for (const bad of ["1e3", "-1", "abc", "", "1.2.3", 1_000_001, Number.NaN, null]) {
       expect(toCents(bad), String(bad)).toBeNull();
     }
+  });
+});
+
+describe("Skydropx: guía [forma NO VERIFICADA]", () => {
+  it("lee la forma JSON:API: envío en data y número y etiqueta en el paquete", () => {
+    expect(
+      parseShipment({
+        data: {
+          id: "shp-1",
+          type: "shipment",
+          attributes: {
+            workflow_status: "success",
+            carrier_name: "Estafeta",
+            service: "Terrestre",
+            total: "98.00",
+          },
+        },
+        included: [
+          {
+            id: "pkg-1",
+            type: "package",
+            attributes: {
+              tracking_number: "EST123456789",
+              label_url: "https://labels.example/shp-1.pdf",
+              tracking_url_provider: "https://rastreo.example/EST123456789",
+            },
+          },
+        ],
+      }),
+    ).toEqual({
+      shipmentId: "shp-1",
+      status: "ready",
+      trackingNumber: "EST123456789",
+      trackingUrl: "https://rastreo.example/EST123456789",
+      labelUrl: "https://labels.example/shp-1.pdf",
+      carrier: "Estafeta",
+      service: "Terrestre",
+      total: 9800,
+    });
+  });
+
+  it("sin número o sin etiqueta todavía: pendiente; enlaces que no son https se descartan", () => {
+    const s = parseShipment({
+      id: "shp-2",
+      workflow_status: "in_progress",
+      packages: [{ tracking_number: null, label_url: "http://inseguro.example/x.pdf" }],
+    });
+    expect(s).toMatchObject({
+      shipmentId: "shp-2",
+      status: "pending",
+      trackingNumber: null,
+      labelUrl: null,
+    });
+    expect(
+      parseShipment({ data: { id: "shp-3", attributes: { workflow_status: "failed" } } }).status,
+    ).toBe("failed");
+  });
+
+  it("sin id de envío no se acepta la respuesta", () => {
+    expect(() => parseShipment({ data: { attributes: {} } })).toThrow();
+  });
+
+  it("compra con la tarifa y manda Carta Porte solo si es válida", async () => {
+    const calls: { path: string; body: string }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      calls.push({ path, body: String(init.body ?? "") });
+      if (path === "/api/v1/oauth/token") {
+        return new Response(JSON.stringify({ access_token: "t", expires_in: 7200 }));
+      }
+      return new Response(
+        JSON.stringify({ data: { id: "shp-9", attributes: { workflow_status: "in_progress" } } }),
+      );
+    }) as unknown as typeof fetch;
+    const api = new SkydropxApi({ fetchImpl });
+    const party = { ...from, name: "Bodega", phone: "55 1234 5678", street: "Av. 1 #2" };
+    const res = await api.createShipment(creds, {
+      rateId: "r-1",
+      from: party,
+      to: { ...to, name: "Ana", phone: "222-123-4567", street: "Calle 1" },
+      consignmentNote: "53102400",
+      packageType: "caja",
+    });
+    expect(res).toMatchObject({ shipmentId: "shp-9", status: "pending" });
+    const body = JSON.parse(calls[1]!.body);
+    expect(calls[1]!.path).toBe("/api/v1/shipments");
+    expect(body.shipment.rate_id).toBe("r-1");
+    expect(body.shipment.address_from).toMatchObject({
+      phone: "5512345678",
+      street1: "Av. 1 #2",
+      postal_code: "72000",
+    });
+    expect(body.shipment.address_to.phone).toBe("2221234567");
+    expect(body.shipment.packages).toEqual([{ package_number: "1", consignment_note: "53102400" }]);
   });
 });

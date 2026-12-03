@@ -13,6 +13,7 @@ import {
   paymentProviderLabel,
 } from "@/lib/orders/axis-labels";
 import { visibleStatus } from "@/lib/orders/visible-status";
+import { labelMessage, labelRetry, type ShippingLabelView } from "@/lib/shipping/label-status";
 import { hasPermission } from "@/server/auth/context";
 import { getStoreContextForPage } from "@/server/auth/store-context-page";
 import { callRpc } from "@/server/db/rpc";
@@ -27,6 +28,7 @@ import {
   DeliveredButton,
   FulfillForm,
   RefundForm,
+  RetryLabelButton,
   StaffNoteForm,
 } from "../order-forms";
 import { SupplierOrderCard } from "../despachos/supplier-order-card";
@@ -51,6 +53,7 @@ const NOTICES: Record<string, string> = {
   reembolso: "Reembolso solicitado. El monto se aplica cuando el proveedor lo confirma.",
   cerrado: "Unidades no enviadas cerradas.",
   resuelto: "Atención marcada como resuelta.",
+  guia: "Volvimos a pedir la guía a Skydropx. El resultado aparece aquí en unos momentos.",
 };
 
 interface Contact {
@@ -85,6 +88,7 @@ const EVENT_LABELS: Record<string, string> = {
   "supplier_order.created": "Despacho de proveedor",
   "supplier_order.updated": "Despacho de proveedor",
   "supplier_order.cancelled": "Despacho de proveedor cancelado",
+  "shipping.label_failed": "Guía de Skydropx sin comprar",
 };
 
 const SHIPMENT_STATUS: Record<string, string> = {
@@ -168,6 +172,20 @@ export default async function OrderDetailPage({ params, searchParams }: Props) {
       .eq("order_id", orderId)
       .order("created_at"),
   ]);
+  // ADR-074, etapa 3: guía automática de Skydropx (solo pedidos con paquetería
+  // cotizada). Si su lectura falla se avisa; el resto del pedido sigue visible.
+  let label: ShippingLabelView | null = null;
+  let labelError = false;
+  if ((order.shipping_snapshot as { provider?: string } | null)?.provider === "skydropx") {
+    try {
+      label = await callRpc<ShippingLabelView | null>(supabase, "orders_shipping_label", {
+        p_store_id: ctx.store.id,
+        p_order_id: orderId,
+      });
+    } catch {
+      labelError = true;
+    }
+  }
   // Pagos incluidos: si su lectura falla, no deben desaparecer en silencio la
   // sección de pagos ni la confirmación del pago manual.
   for (const r of [items, events, payments, shipments, shipmentItems, refunds]) {
@@ -460,6 +478,21 @@ export default async function OrderDetailPage({ params, searchParams }: Props) {
         </section>
       ) : null}
 
+      {label ? (
+        <ShippingLabelSection
+          label={label}
+          storeHandle={ctx.store.handle}
+          orderId={orderId}
+          currency={order.currency as string}
+          retry={labelRetry(label, hasPermission(ctx, "orders.fulfill"))}
+        />
+      ) : null}
+      {labelError ? (
+        <p role="alert" className="rounded-md border border-border p-4 text-sm text-danger">
+          No pudimos cargar la guía de Skydropx de este pedido. Recarga la página.
+        </p>
+      ) : null}
+
       {supplierOrders.length > 0 ? (
         <section aria-labelledby="despachos" className="space-y-2">
           <h2 id="despachos" className="font-semibold">
@@ -677,6 +710,71 @@ export default async function OrderDetailPage({ params, searchParams }: Props) {
           ))}
         </ol>
       </section>
+    </section>
+  );
+}
+
+const LABEL_TONE: Record<string, string> = {
+  info: "border-border",
+  success: "border-success",
+  warning: "border-warning",
+  danger: "border-danger",
+};
+
+function ShippingLabelSection({
+  label,
+  storeHandle,
+  orderId,
+  currency,
+  retry,
+}: {
+  label: ShippingLabelView;
+  storeHandle: string;
+  orderId: string;
+  currency: string;
+  retry: "none" | "retry" | "confirm";
+}) {
+  const msg = labelMessage(label);
+  return (
+    <section
+      aria-labelledby="guia"
+      className={`space-y-2 rounded-md border p-4 text-sm ${LABEL_TONE[msg.tone]}`}
+    >
+      <h2 id="guia" className="font-semibold">
+        Guía de Skydropx
+      </h2>
+      <p role={msg.tone === "danger" || msg.tone === "warning" ? "alert" : "status"}>{msg.text}</p>
+      {label.carrier || label.tracking_number ? (
+        <p className="text-fg-muted">
+          {[label.carrier, label.service].filter(Boolean).join(" · ")}
+          {label.tracking_number ? ` · Guía ${label.tracking_number}` : ""}
+          {label.cost !== null ? ` · Te costó ${formatMoney(label.cost, currency)}` : ""}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-3">
+        {label.label_url ? (
+          <a href={label.label_url} target="_blank" rel="noopener noreferrer" className="underline">
+            Descargar etiqueta (PDF)
+          </a>
+        ) : null}
+        {label.tracking_url ? (
+          <a
+            href={label.tracking_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline"
+          >
+            Rastrear
+          </a>
+        ) : null}
+        {retry !== "none" ? (
+          <RetryLabelButton
+            storeHandle={storeHandle}
+            orderId={orderId}
+            confirm={retry === "confirm"}
+          />
+        ) : null}
+      </div>
     </section>
   );
 }
