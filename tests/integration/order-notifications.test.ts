@@ -259,6 +259,68 @@ describe("notificaciones de pedidos", () => {
   });
 });
 
+describe("recordatorios al comprador (ADR-075)", () => {
+  async function delivered() {
+    const o = await placeOrder("fake");
+    await admin`select app.confirm_order_payment(${o.paymentId}, 'system', 'fake')`;
+    await admin`insert into public.shipments (store_id, order_id, status, shipped_at, delivered_at, idempotency_key)
+                values (${storeId}, ${o.orderId}, 'delivered', now(), now(),
+                        ${`rem-del-${randomBytes(8).toString("hex")}`})`;
+    return o;
+  }
+
+  it("pago manual: se agenda al pedir y sale una sola vez con las instrucciones", async () => {
+    const { orderId, paymentId } = await placeOrder("manual");
+    const [j] = await admin<{ n: number }[]>`
+      select count(*)::int as n from system.jobs
+       where type = 'payment.reminder' and store_id = ${storeId} and dedupe_key = ${`payment.reminder:${paymentId}`}`;
+    expect(j!.n).toBe(1);
+    await runJob("payment.reminder", { order_id: orderId, payment_id: paymentId });
+    await runJob("payment.reminder", { order_id: orderId, payment_id: paymentId });
+    expect(channel.sent).toHaveLength(1);
+    const m = channel.sent[0]!;
+    expect(m.to).toBe("comprador@example.test");
+    expect(m.subject).toMatch(/^Tu pedido #\d+ sigue pendiente de pago$/);
+    expect(m.html).toContain("CLABE 0123");
+  });
+
+  it("si ya se pagó, o el job viene de otra tienda, no se envía nada", async () => {
+    const paid = await placeOrder("manual");
+    await admin`select app.confirm_order_payment(${paid.paymentId}, 'system', 'manual')`;
+    await runJob("payment.reminder", { order_id: paid.orderId, payment_id: paid.paymentId });
+    const other = await placeOrder("manual");
+    await runJob(
+      "payment.reminder",
+      { order_id: other.orderId, payment_id: other.paymentId },
+      otherStoreId,
+    );
+    expect(channel.sent).toHaveLength(0);
+  });
+
+  it("opinión: sale una vez con el enlace para opinar; no si ya opinó o la tienda lo apagó", async () => {
+    const a = await delivered();
+    await runJob("order.review_reminder", { order_id: a.orderId });
+    await runJob("order.review_reminder", { order_id: a.orderId });
+    expect(channel.sent).toHaveLength(1);
+    expect(channel.sent[0]!.text).toContain(
+      `/pedido/${a.orderId}?t=${guestToken(SECRET, a.idem)}#opinar`,
+    );
+
+    const b = await delivered();
+    await admin`insert into public.product_reviews (store_id, product_id, order_id, rating, body, author_name)
+                select ${storeId}, v.product_id, ${b.orderId}, 4, 'Buena taza, llegó bien.', 'Ana'
+                  from public.product_variants v where v.id = ${variantId}`;
+    await runJob("order.review_reminder", { order_id: b.orderId });
+
+    const c = await delivered();
+    await admin`insert into public.store_notification_settings (store_id, review_reminder) values (${storeId}, false)
+                on conflict (store_id) do update set review_reminder = false`;
+    await runJob("order.review_reminder", { order_id: c.orderId });
+    await admin`delete from public.store_notification_settings where store_id = ${storeId}`;
+    expect(channel.sent).toHaveLength(1);
+  });
+});
+
 describe("enlace nuevo del pedido (ADR-062)", () => {
   it("sale una sola vez, con el enlace nuevo, y los correos siguientes ya lo usan", async () => {
     const { orderId, idem } = await placeOrder("manual", "Ana");

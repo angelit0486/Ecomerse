@@ -61,3 +61,25 @@ export async function saveCartRecovery(
     message: enabled ? "Recordatorio de carritos activado." : "Recordatorio de carritos apagado.",
   };
 }
+
+/** ADR-075: recordatorios al comprador de pago pendiente y de opinión (vienen encendidos). */
+export async function saveReminders(
+  storeHandle: string,
+  _: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const payment = formData.get("payment_reminder") === "1";
+  const review = formData.get("review_reminder") === "1";
+  try {
+    const { supabase, storeId } = await storeClient(storeHandle);
+    await callRpc(supabase, "notifications_set_reminders", {
+      p_store_id: storeId,
+      p_payment_reminder: payment,
+      p_review_reminder: review,
+    });
+  } catch (error) {
+    return failure(error, formValues(formData, ["payment_reminder", "review_reminder"]));
+  }
+  revalidatePath(`/admin/${storeHandle}/ajustes/notificaciones`);
+  return { ok: true, message: "Recordatorios guardados." };
+}

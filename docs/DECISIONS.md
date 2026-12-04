@@ -2292,3 +2292,44 @@ Documento completo: [`docs/plan/ADR-066-venta-de-mostrador.md`](plan/ADR-066-ven
   - **Carta Porte.** En Envíos, la tienda puede guardar la clave SAT del producto y la del embalaje, y se mandan con cada guía. Vacías, no se mandan.
   - **[NO VERIFICADO]** El cuerpo y la respuesta de `POST /api/v1/shipments` y `GET /api/v1/shipments/{id}`. El lector acepta la forma JSON:API y una plana, y no se sabe si Carta Porte es obligatoria. Todo se probó con un Skydropx simulado. Antes de encender las guías con dinero real, falta una compra de prueba con llaves de sandbox.
   - **Reversa:** `scripts/ops/reversa/20261203000300_skydropx_labels.reversa.sql`. Borra el registro de guías y la Carta Porte; los envíos registrados, los pedidos y su historial se conservan.
+
+## 49. Recordatorios al comprador y tienda que no se cae con la base lenta (2026-12-04)
+
+### ADR-075 — Recordatorio de pago pendiente y de opinión · **APROBADO por el propietario el 2026-12-04** (pidió «correos recordatorios» para los primeros clientes de spacestreet y eligió: carrito abandonado, pago pendiente, reseña y aviso al dueño).
+
+- **Lo que ya existía y no cambia:**
+  - carrito abandonado (ADR-048), que viene apagado y se enciende en Ajustes → Notificaciones;
+  - aviso al dueño de pedido nuevo y pagado (F7-T04), encendido por omisión y enviado al correo de contacto si no hay otros.
+- **Nuevo: pago pendiente.**
+  - Solo pagos manuales (transferencia, depósito, efectivo al recoger), que apartan 24 h.
+  - Un trigger en `payments` agenda `payment.reminder` para 6 h antes de que venza el apartado. Si faltan menos de 8 h, no se agenda.
+  - Los medios diferidos de Mercado Pago (OXXO) no entran en esta etapa: ya reciben el correo «pendiente de pago» (ADR-056) y su apartado sigue el plazo de la tienda (`reservation_ttl_minutes`), demasiado corto para un recordatorio.
+- **Nuevo: opinión.**
+  - Un trigger en `order_events` («order.delivered») agenda `order.review_reminder` para 5 días después.
+  - Una vez por pedido.
+- **Se comprueba al enviar, no al agendar.**
+  - `system.customer_reminder_due` (solo `system_worker`) revisa:
+    - el interruptor de la tienda;
+    - en el de pago, que el pedido siga esperando pago y el pago siga vigente;
+    - en el de opinión, que el pedido se pueda opinar (`app.order_reviewable`) y que nadie haya opinado.
+  - El job lleva solo ids y el `store_id` del pedido; la función cruza tienda y pedido.
+- **Interruptores:**
+  - `store_notification_settings.payment_reminder` y `review_reminder`, encendidos por omisión;
+  - se cambian con `public.notifications_set_reminders` (`notifications.manage`, con auditoría `store.reminders_updated`).
+- **Idempotencia:** dedupe del job por pago o por pedido, más la clave de entrega de `notification_deliveries`. Reprocesar no reenvía.
+- **Depende de la cola.**
+  - Con el cron diario de Vercel Hobby, un recordatorio sale en la siguiente pasada de la cola. Esa pasada llega con la próxima actividad (un pago o el checkout) o, a más tardar, con el cron del día siguiente.
+  - Para que salgan a la hora exacta hace falta el runner cada minuto (`docs/runbooks/operacion-de-colas.md` §3). Es una acción remota que requiere autorización.
+- **Reversa:** `scripts/ops/reversa/20261204000100_customer_reminders.reversa.sql`. Borra los dos interruptores y las funciones; pedidos, pagos y opiniones no se tocan.
+
+### Lecturas opcionales de la tienda con plazo (2026-12-04)
+
+- **Evidencia:**
+  - En 7 días, Vercel registró 85 páginas de tienda que pasaron de 30 s (33 visitantes).
+  - Supabase registró 23 `statement timeout` en 24 h, incluso en lecturas triviales con ~1,200 productos. El proyecto está en el plan **Free** de Supabase: servidor compartido.
+- **Cambio:** `optionalRead` (`src/server/storefront/cache.ts`).
+  - Aplica a calificaciones, «Agregar» de las tarjetas, filtros, resumen de marcas y ofertas, relacionados, promo de envío, opiniones y atributos de la ficha.
+  - Si la lectura falla o tarda más de 2.5 s, la página sale sin ese dato y se registra `storefront.optional_read_slow` o `storefront.optional_read_failed`.
+  - La consulta sigue en segundo plano y llena la caché.
+- **Lo que no cambia:** la tienda, la categoría, la ficha, el listado y todo lo que decide precio, existencias o cumplimiento siguen siendo obligatorios.
+- **No es la solución de fondo.** La recomendación al propietario es subir Supabase a Pro, con cómputo dedicado.

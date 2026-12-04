@@ -3,7 +3,7 @@ import { formatMoney } from "@/lib/money/format";
 import { RETURN_REASON_LABEL } from "@/lib/returns/labels";
 
 import { escapeHtml } from "./templates";
-import type { EmailMessage } from "./types";
+import { safeDisplayName, type EmailMessage } from "./types";
 
 /**
  * Plantillas de pedidos con la marca de la tienda (GATE0 §27.2). Todo dato
@@ -441,6 +441,63 @@ export function orderDeliveredEmail(
       `Tu pedido ${d.order.display_number} fue entregado. ¡Gracias por tu compra!`,
       invite,
       reviewUrl ?? "",
+    ],
+  );
+}
+
+/**
+ * ADR-075: recordatorio de pago manual, unas 6 horas antes de que venza el
+ * apartado. Repite las instrucciones: el comprador suele haber perdido el primer correo.
+ */
+export function paymentReminderEmail(d: OrderEmailData, to: string): EmailMessage {
+  const subject = `Tu pedido ${d.order.display_number} sigue pendiente de pago`;
+  const instructions = d.payment?.instructions ?? "";
+  const deadline =
+    "Apartamos tus productos unas horas más. Si no recibimos el pago, el pedido se cancela solo y los productos vuelven a la venta.";
+  return message(
+    d,
+    to,
+    subject,
+    `<p>Hola, ${escapeHtml(d.order.customer_name)}:</p><p>Tu pedido <strong>${escapeHtml(d.order.display_number)}</strong> todavía no tiene pago${
+      d.payment ? ` (${escapeHtml(d.payment.display_name)})` : ""
+    }. ${escapeHtml(deadline)}</p>${instructions ? `<p style="white-space:pre-line;background:#f5f5f5;padding:12px;border-radius:6px">${escapeHtml(instructions)}</p>` : ""}${itemsHtml(d)}<p>Si ya pagaste, no hagas nada: en cuanto la tienda lo confirme te avisamos.</p>${
+      d.orderUrl ? button("Ver mi pedido", d.orderUrl, color(d)) : ""
+    }`,
+    [
+      `Hola, ${d.order.customer_name}:`,
+      "",
+      `Tu pedido ${d.order.display_number} todavía no tiene pago. ${deadline}`,
+      instructions,
+      "",
+      itemsText(d),
+      "Si ya pagaste, no hagas nada: en cuanto la tienda lo confirme te avisamos.",
+      d.orderUrl ? `Tu pedido: ${d.orderUrl}` : "",
+    ],
+  );
+}
+
+/** ADR-075: único recordatorio para opinar, días después de la entrega. */
+export function reviewReminderEmail(d: OrderEmailData, to: string): EmailMessage {
+  const subject = `¿Qué te pareció tu compra en ${safeDisplayName(d.store.name)}?`;
+  const reviewUrl = d.orderUrl ? `${d.orderUrl}#opinar` : null;
+  const body =
+    "Hace unos días recibiste tu pedido. Si tienes un minuto, cuéntanos qué te pareció: tu opinión ayuda a otros clientes a elegir.";
+  return message(
+    d,
+    to,
+    subject,
+    `<p>Hola, ${escapeHtml(d.order.customer_name)}:</p><p>${escapeHtml(body)}</p>${itemsHtml(d)}${
+      reviewUrl ? button("Opinar sobre mi compra", reviewUrl, color(d)) : ""
+    }<p style="color:#555;font-size:13px">Es el único recordatorio que te enviaremos de este pedido.</p>`,
+    [
+      `Hola, ${d.order.customer_name}:`,
+      "",
+      body,
+      "",
+      itemsText(d),
+      reviewUrl ?? "",
+      "",
+      "Es el único recordatorio que te enviaremos de este pedido.",
     ],
   );
 }

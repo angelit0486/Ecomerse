@@ -110,7 +110,7 @@ select is((select count(*)::int from audit.audit_logs
             where store_id = tests.fx('store_a') and action like 'shipping.carrier_%'), 4,
           'se auditan conectar, guardar (×2) y desconectar');
 
-select is(public.app_schema_version(), '20261203000300', 'versión de la base');
+select is(public.app_schema_version(), '20261204000100', 'versión de la base');
 
 select * from finish();
 rollback;

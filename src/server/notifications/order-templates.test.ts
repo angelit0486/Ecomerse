@@ -10,6 +10,8 @@ import {
   orderReceivedEmail,
   orderShippedEmail,
   paymentMethodLabel,
+  paymentReminderEmail,
+  reviewReminderEmail,
   staffOrderEmail,
   type OrderEmailData,
   returnDecisionEmail,
@@ -93,6 +95,33 @@ describe("plantillas de pedidos", () => {
     expect(m.html).not.toContain("Opinar sobre mi compra");
     expect(m.text).not.toContain("#opinar");
     expect(m.text).not.toContain("Tu opinión");
+  });
+
+  it("recordatorio de pago (ADR-075): repite las instrucciones, avisa que se cancela y escapa", () => {
+    const m = paymentReminderEmail(
+      {
+        ...base,
+        payment: { display_name: "Transferencia", instructions: "CLABE <b>0123</b>" },
+      },
+      "c@x.test",
+    );
+    expect(m.subject).toBe("Tu pedido #1001 sigue pendiente de pago");
+    expect(m.html).toContain("CLABE &lt;b&gt;0123&lt;/b&gt;");
+    expect(m.text).toContain("se cancela solo");
+    expect(m.text).toContain("Si ya pagaste, no hagas nada");
+    expect(m.html).toContain('href="https://tienda.test/pedido/1?t=abc"');
+    expect(m.html).not.toContain("<script");
+  });
+
+  it("recordatorio de opinión (ADR-075): enlace a opinar, único y con el nombre de la tienda saneado", () => {
+    const m = reviewReminderEmail(base, "c@x.test");
+    expect(m.subject).toBe("¿Qué te pareció tu compra en Tienda b?");
+    expect(m.subject).not.toMatch(/[<>"\r\n]/);
+    expect(m.text).toContain("https://tienda.test/pedido/1?t=abc#opinar");
+    expect(m.html).toContain("Opinar sobre mi compra");
+    expect(m.text).toContain("Es el único recordatorio");
+    const sinEnlace = reviewReminderEmail({ ...base, orderUrl: null }, "c@x.test");
+    expect(sinEnlace.html).not.toContain("Opinar sobre mi compra");
   });
 
   it("staff: sin datos de contacto del comprador ni remitente de la tienda", () => {

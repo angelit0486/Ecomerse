@@ -70,6 +70,8 @@ MANIFEST=(
   "20261203000200_skydropx_live_quotes.sql 978d37df3580eb9ef7b29f973bd58e794d4a1f0b83c454f9a36aa48455a212c0"
   # ADR-074: Skydropx, etapa 3 (guía al confirmarse el pago; tabla nueva con RLS forzado y trigger en orders).
   "20261203000300_skydropx_labels.sql 58edad7bc9e69a55b413bba83333b886e02e66ef1e060ba5ba4fbc40b9d9023a"
+  # ADR-075: recordatorios al comprador (pago pendiente y opinión; columnas con default y triggers que encolan).
+  "20261204000100_customer_reminders.sql 13a6d4bda115f0608760abc728e3251c047d4dad3e7ec89c5f8b39e5479215b1"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh
@@ -138,7 +140,7 @@ done
 
 echo "▸ 4. Verificación posterior (las mismas consultas del runbook, §5)"
 check() { [ "$(q -c "$2")" = "$3" ] && ok "$1" || fail "$1 (esperado $3, obtenido $(q -c "$2"))"; }
-check "versión final" "select public.app_schema_version()" "20261203000300"
+check "versión final" "select public.app_schema_version()" "20261204000100"
 check "1117-0600 (transferencia): place_order aparta 24 horas con pago manual" "select prosrc ~ 'when v_provider = ''manual'' then 24 \* 60' from pg_proc where oid = 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)'::regprocedure" "t"
 check "1117-0600 (transferencia): place_order sigue solo para storefront_gateway" "select has_function_privilege('storefront_gateway', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('anon', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('authenticated', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute')" "t"
 check "0300: order_item_costs con RLS forzado" "select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.order_item_costs'::regclass" "t"

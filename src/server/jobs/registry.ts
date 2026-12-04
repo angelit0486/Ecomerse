@@ -205,6 +205,9 @@ const handlers: Array<[string, JobHandler]> = [
   ["order.paid", lazy("order.paid", orderNotifications)],
   // ADR-062: enlace nuevo del pedido de invitado.
   ["order.link_renewed", lazy("order.link_renewed", orderNotifications)],
+  // ADR-075: recordatorios al comprador (pago manual pendiente y opinión).
+  ["payment.reminder", lazy("payment.reminder", orderNotifications)],
+  ["order.review_reminder", lazy("order.review_reminder", orderNotifications)],
   ["import.commit", lazy("import.commit", imports)],
   ["catalog.publish_run", lazy("catalog.publish_run", publishRuns)],
   ["compliance.recheck", lazy("compliance.recheck", compliance)],

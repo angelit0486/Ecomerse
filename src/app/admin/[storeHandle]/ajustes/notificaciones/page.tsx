@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from "@/server/supabase/server";
 
 import { CartRecoveryForm } from "./cart-recovery-form";
 import { NotificationsForm } from "./notifications-form";
+import { RemindersForm } from "./reminders-form";
 
 export const metadata: Metadata = { title: "Notificaciones" };
 
@@ -20,7 +21,9 @@ export default async function NotificationsSettingsPage({ params }: Props) {
   const [{ data: settings, error }, { data: store }] = await Promise.all([
     supabase
       .from("store_notification_settings")
-      .select("staff_emails, notify_new_order, notify_paid, cart_recovery")
+      .select(
+        "staff_emails, notify_new_order, notify_paid, cart_recovery, payment_reminder, review_reminder",
+      )
       .eq("store_id", ctx.store.id)
       .maybeSingle(),
     supabase.from("stores").select("contact_email").eq("id", ctx.store.id).single(),
@@ -48,6 +51,11 @@ export default async function NotificationsSettingsPage({ params }: Props) {
       <CartRecoveryForm
         storeHandle={ctx.store.handle}
         enabled={(settings?.cart_recovery as boolean | undefined) ?? false}
+      />
+      <RemindersForm
+        storeHandle={ctx.store.handle}
+        paymentReminder={(settings?.payment_reminder as boolean | undefined) ?? true}
+        reviewReminder={(settings?.review_reminder as boolean | undefined) ?? true}
       />
     </section>
   );

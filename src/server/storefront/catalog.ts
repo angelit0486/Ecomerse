@@ -8,7 +8,7 @@ import type { SupplementSheet } from "@/server/catalog/regulatory";
 import { gatewayDb, type TransactionSql } from "@/server/db/role-clients";
 import { serverEnv } from "@/server/env";
 
-import { cachedRead, COMPLIANCE_TAG } from "./cache";
+import { cachedRead, COMPLIANCE_TAG, optionalRead } from "./cache";
 import { isStorePreview } from "./preview-mode";
 import { previewCatalogRead } from "./preview-reads";
 
@@ -306,11 +306,19 @@ const listProductsCached = cachedRead("list_products", (storeId: string, filters
 /** Filtros con conteo del mismo listado (mismas reglas de caché que el listado). */
 export async function listFacets(storeId: string, filters: ListFilters): Promise<Facet[]> {
   assertStore(storeId);
-  return catalogRead(
-    storeId,
-    (db) => readListFacets(storeId, filters, db),
+  // Sin filtros la lista se muestra igual (sin la barra de filtros).
+  return optionalRead(
+    "list_facets",
     () =>
-      cacheable(filters) ? listFacetsCached(storeId, filters) : readListFacets(storeId, filters),
+      catalogRead(
+        storeId,
+        (db) => readListFacets(storeId, filters, db),
+        () =>
+          cacheable(filters)
+            ? listFacetsCached(storeId, filters)
+            : readListFacets(storeId, filters),
+      ),
+    [],
   );
 }
 
@@ -365,12 +373,18 @@ export interface DiscoverySummary {
 
 export async function getDiscoverySummary(storeId: string): Promise<DiscoverySummary> {
   assertStore(storeId);
+  const none = { brands: 0, offers: 0 };
   return (
-    (await catalogRead(
-      storeId,
-      (db) => readDiscovery(storeId, db),
-      () => discoveryCached(storeId),
-    )) ?? { brands: 0, offers: 0 }
+    (await optionalRead(
+      "discovery_summary",
+      () =>
+        catalogRead(
+          storeId,
+          (db) => readDiscovery(storeId, db),
+          () => discoveryCached(storeId),
+        ),
+      none,
+    )) ?? none
   );
 }
 
@@ -424,10 +438,15 @@ export const getRelatedProducts = cache(
     assertStore(storeId);
     if (!SLUG_RE.test(slug) || slug.length > 120) return [];
     return (
-      (await catalogRead(
-        storeId,
-        (db) => readRelated(storeId, slug, db),
-        () => relatedCached(storeId, slug),
+      (await optionalRead(
+        "related_products",
+        () =>
+          catalogRead(
+            storeId,
+            (db) => readRelated(storeId, slug, db),
+            () => relatedCached(storeId, slug),
+          ),
+        [],
       )) ?? []
     );
   },
@@ -454,7 +473,7 @@ export interface ShippingPromo {
 
 export const getShippingPromo = cache(async (storeId: string): Promise<ShippingPromo | null> => {
   assertStore(storeId);
-  return shippingPromoCached(storeId);
+  return optionalRead("shipping_promo", () => shippingPromoCached(storeId), null);
 });
 
 const shippingPromoCached = cachedRead("shipping_promo", (storeId: string) =>
@@ -479,7 +498,7 @@ export const getProductReviews = cache(
   async (storeId: string, productId: string): Promise<ProductReviews | null> => {
     assertStore(storeId);
     if (!UUID_RE.test(productId)) return null;
-    return reviewsCached(storeId, productId);
+    return optionalRead("product_reviews", () => reviewsCached(storeId, productId), null);
   },
 );
 
@@ -499,7 +518,9 @@ export async function getRatingSummaries(
   assertStore(storeId);
   const ids = [...new Set(productIds.filter((id) => UUID_RE.test(id)))].sort().slice(0, 100);
   if (ids.length === 0) return {};
-  return (await ratingsCached(storeId, ids.join(","))) ?? {};
+  return (
+    (await optionalRead("rating_summaries", () => ratingsCached(storeId, ids.join(",")), {})) ?? {}
+  );
 }
 
 const ratingsCached = cachedRead("rating_summaries", (storeId: string, ids: string) =>
@@ -523,11 +544,10 @@ export async function getCardVariants(
   assertStore(storeId);
   const ids = [...new Set(productIds.filter((id) => UUID_RE.test(id)))].sort().slice(0, 100);
   if (ids.length === 0) return {};
-  try {
-    return (await cardVariantsCached(storeId, ids.join(","))) ?? {};
-  } catch {
-    return {};
-  }
+  return (
+    (await optionalRead("card_variants", () => cardVariantsCached(storeId, ids.join(",")), {})) ??
+    {}
+  );
 }
 
 const cardVariantsCached = cachedRead("card_variants", (storeId: string, ids: string) =>
@@ -659,10 +679,15 @@ export const getProductAttributes = cache(
     assertStore(storeId);
     if (!SLUG_RE.test(slug) || slug.length > 120) return [];
     return (
-      (await catalogRead(
-        storeId,
-        (db) => readProductAttributes(storeId, slug, db),
-        () => productAttributesCached(storeId, slug),
+      (await optionalRead(
+        "get_product_attributes",
+        () =>
+          catalogRead(
+            storeId,
+            (db) => readProductAttributes(storeId, slug, db),
+            () => productAttributesCached(storeId, slug),
+          ),
+        [],
       )) ?? []
     );
   },

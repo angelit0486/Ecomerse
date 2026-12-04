@@ -29,6 +29,7 @@ OLD_APP=a730989
 # Reversas de las migraciones posteriores a 0400, de la más nueva a la más vieja:
 # «versión de la base antes de correrla | archivo | versión en que la deja».
 NEWER=(
+  "20261204000100|scripts/ops/reversa/20261204000100_customer_reminders.reversa.sql|20261203000300"
   "20261203000300|scripts/ops/reversa/20261203000300_skydropx_labels.reversa.sql|20261203000200"
   "20261203000200|scripts/ops/reversa/20261203000200_skydropx_live_quotes.reversa.sql|20261203000100"
   "20261203000100|scripts/ops/reversa/20261203000100_skydropx_carrier.reversa.sql|20261127000100"

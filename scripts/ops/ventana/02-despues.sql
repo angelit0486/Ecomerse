@@ -17,16 +17,16 @@ with tipos_nuevos(tipo) as (
     'compliance.recheck', 'data.retention', 'domains.attach_platform', 'domains.verify',
     'import.commit', 'media.backfill_variants', 'media.copy', 'media.fetch_remote',
     'media.process', 'media.purge_orphans', 'order.cancelled', 'order.created', 'order.delivered',
-    'order.link_renewed', 'order.paid', 'order.shipped', 'orders.complete', 'orders.expire',
+    'order.link_renewed', 'order.paid', 'order.review_reminder', 'order.shipped', 'orders.complete', 'orders.expire',
     'payment.after_cancel', 'payment.expire_checkout', 'payment.external_reversal',
-    'payment.failed', 'payment.late_without_stock', 'payment.pending', 'payments.reconcile',
+    'payment.failed', 'payment.late_without_stock', 'payment.pending', 'payment.reminder', 'payments.reconcile',
     'platform.health_check', 'privacy.purge_anonymized', 'rate_limits.purge', 'refund.execute',
     'refund.succeeded', 'return.approved', 'return.rejected', 'return.requested', 'shipping.purchase_label',
     'stores.weekly_summary', 'tenant.owner_notice'
   ]::text[])
 )
 select 'versión del esquema' as comprobacion, public.app_schema_version() as valor,
-       '20261203000300' as esperado, public.app_schema_version() = '20261203000300' as ok,
+       '20261204000100' as esperado, public.app_schema_version() = '20261204000100' as ok,
        'detener' as categoria
 union all
 select 'lecturas de Inicio (0100) solo para authenticated',

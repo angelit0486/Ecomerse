@@ -11,8 +11,14 @@ vi.mock("@/server/observability/logger", () => ({
   log: { warn: (...a: unknown[]) => warn(...a) },
 }));
 
-const { cachedRead, invalidateCompliance, invalidateStore, storeTag, withConnectionRetry } =
-  await import("./cache");
+const {
+  cachedRead,
+  invalidateCompliance,
+  invalidateStore,
+  optionalRead,
+  storeTag,
+  withConnectionRetry,
+} = await import("./cache");
 
 /**
  * Hallazgo del ensayo (Orden 10, mensaje 4): la cola corre también después de
@@ -88,5 +94,48 @@ describe("withConnectionRetry", () => {
     const cached = cachedRead("get_store_public", read);
     await expect(cached("tienda-1")).resolves.toBe(42);
     expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * Base lenta en producción (2026-11-27 a 12-04): una lectura opcional no debe
+ * retener ni tumbar la página de la tienda.
+ */
+describe("optionalRead", () => {
+  beforeEach(() => {
+    warn.mockReset();
+    vi.useRealTimers();
+  });
+
+  it("devuelve el dato cuando llega a tiempo, sin avisar", async () => {
+    await expect(optionalRead("x", async () => [1, 2], [])).resolves.toEqual([1, 2]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("si la lectura falla (p. ej. statement timeout), usa el respaldo y avisa con el código", async () => {
+    const error = Object.assign(new Error("canceling statement due to statement timeout"), {
+      code: "57014",
+    });
+    await expect(
+      optionalRead("rating_summaries", () => Promise.reject(error), {}),
+    ).resolves.toEqual({});
+    expect(warn).toHaveBeenCalledWith("storefront.optional_read_failed", {
+      read: "rating_summaries",
+      code: "57014",
+    });
+  });
+
+  it("si tarda más que el presupuesto, no espera: usa el respaldo", async () => {
+    vi.useFakeTimers();
+    const slow = new Promise<string[]>((resolve) => setTimeout(() => resolve(["tarde"]), 10_000));
+    const result = optionalRead("list_facets", () => slow, [], 2500);
+    await vi.advanceTimersByTimeAsync(2500);
+    await expect(result).resolves.toEqual([]);
+    expect(warn).toHaveBeenCalledWith("storefront.optional_read_slow", {
+      read: "list_facets",
+      budget_ms: 2500,
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.useRealTimers();
   });
 });

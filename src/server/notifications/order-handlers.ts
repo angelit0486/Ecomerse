@@ -17,9 +17,11 @@ import {
   orderReceivedEmail,
   orderShippedEmail,
   paymentFailedEmail,
+  paymentReminderEmail,
   refundIssuedEmail,
   returnDecisionEmail,
   returnRequestedEmail,
+  reviewReminderEmail,
   type ReturnEmailData,
   staffOrderEmail,
   staffReturnEmail,
@@ -272,6 +274,56 @@ export function createOrderNotificationHandlers(
     );
   };
 
+  /**
+   * ADR-075: la base decide si todavía toca (interruptor, pedido y pago vigentes;
+   * o pedido opinable y sin opinión). Se comprueba al enviar, no al agendar.
+   */
+  async function reminderDue(
+    job: JobRecord,
+    orderId: string,
+    kind: "payment" | "review",
+    paymentId: string | null = null,
+  ): Promise<boolean> {
+    if (!job.storeId) throw new PermanentJobError("recordatorio sin store_id");
+    const [row] = await deps.db<{ value: boolean }[]>`
+      select system.customer_reminder_due(${job.storeId}::uuid, ${orderId}::uuid, ${kind},
+                                          ${paymentId}::uuid) as value`;
+    return row?.value === true;
+  }
+
+  const paymentReminder: JobHandler = async (job, { log }) => {
+    const orderId = payloadId(job, "order_id");
+    const paymentId = payloadId(job, "payment_id");
+    if (!(await reminderDue(job, orderId, "payment", paymentId))) {
+      return log.info("Recordatorio de pago: ya no toca");
+    }
+    const n = await load(job);
+    if (!n) return log.info("Pedido inexistente: nada que recordar");
+    await deliver(
+      job,
+      n,
+      paymentId,
+      "payment_reminder",
+      paymentReminderEmail(emailData(n), n.order.email),
+    );
+  };
+
+  const reviewReminder: JobHandler = async (job, { log }) => {
+    const orderId = payloadId(job, "order_id");
+    if (!(await reminderDue(job, orderId, "review"))) {
+      return log.info("Recordatorio de opinión: ya no toca");
+    }
+    const n = await load(job);
+    if (!n) return log.info("Pedido inexistente: nada que recordar");
+    await deliver(
+      job,
+      n,
+      n.order.id,
+      "review_reminder",
+      reviewReminderEmail(emailData(n), n.order.email),
+    );
+  };
+
   const cancelled: JobHandler = async (job, { log }) => {
     const n = await load(job);
     if (!n) return log.info("Pedido inexistente: nada que avisar");
@@ -400,5 +452,7 @@ export function createOrderNotificationHandlers(
     ["return.approved", returnDecided(true)],
     ["return.rejected", returnDecided(false)],
     ["order.link_renewed", linkRenewed],
+    ["payment.reminder", paymentReminder],
+    ["order.review_reminder", reviewReminder],
   ];
 }

@@ -243,7 +243,7 @@ select is(tests.err(format($$ select public.shipping_carrier_save_carta_porte(%L
           'validation_failed/consignment_note', 'la clave SAT tiene 8 dígitos');
 select tests.logout();
 
-select is(public.app_schema_version(), '20261203000300', 'versión de la base');
+select is(public.app_schema_version(), '20261204000100', 'versión de la base');
 
 select * from finish();
 rollback;
