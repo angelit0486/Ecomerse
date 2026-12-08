@@ -179,5 +179,8 @@ describe("storefront: host → tienda", () => {
   it("las rutas del storefront existen desde la Fase 5; una ruta desconocida responde 404", async () => {
     expect((await get(stores[`rta${run}`]!.host, "/productos")).status).toBe(200);
     expect((await get(stores[`rta${run}`]!.host, "/no-existe")).status).toBe(404);
+    // MM-003: los layouts de existencia deciden el 404 antes del esqueleto de carga.
+    expect((await get(stores[`rta${run}`]!.host, "/productos/no-existe")).status).toBe(404);
+    expect((await get(stores[`rta${run}`]!.host, "/categoria/no-existe")).status).toBe(404);
   });
 });

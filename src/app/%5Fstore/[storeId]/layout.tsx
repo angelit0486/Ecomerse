@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { freeShippingReach } from "@/lib/checkout/shipping";
 import { formatMoney } from "@/lib/money/format";
@@ -23,6 +23,7 @@ import { getStorefront } from "@/server/storefront/context";
 import { storeFlags } from "@/server/storefront/flags";
 import { storefrontSchemaStatus } from "@/server/storefront/schema";
 import { iconVersion } from "@/server/storefront/icons";
+import type { StorePublic } from "@/server/storefront/store-public";
 
 import { fontVariableClasses } from "./_components/fonts";
 import { CheckoutChrome } from "./_components/checkout-chrome";
@@ -120,6 +121,49 @@ function Maintenance() {
   );
 }
 
+type FooterProps = Omit<Parameters<typeof StoreFooter>[0], "policies" | "providers">;
+
+/**
+ * Pie de la tienda (y el del checkout): políticas y métodos de pago son adornos;
+ * si una lectura falla, el pie sale sin ella en lugar de tumbar la página.
+ */
+async function Footer(props: FooterProps) {
+  const [policies, methods] = await Promise.all([
+    getPolicyLinks(props.store.id).catch(() => []),
+    paymentMethods(props.store.id).catch(() => []),
+  ]);
+  return (
+    <CheckoutChrome
+      checkout={<CheckoutFooter store={props.store} policies={policies} />}
+      regular={
+        <StoreFooter {...props} policies={policies} providers={methods.map((m) => m.provider)} />
+      }
+    />
+  );
+}
+
+type CartSheetProps = Parameters<typeof CartSheet>[0];
+
+/** Carrito lateral (solo con un look) con el envío gratis real de la tienda. */
+async function LookCartSheet({
+  store,
+  cutoff,
+  serverNow,
+}: { store: StorePublic } & Omit<CartSheetProps, "shippingNote">) {
+  const promo = await getShippingPromo(store.id).catch(() => null);
+  return (
+    <CartSheet
+      shippingNote={
+        promo
+          ? `Envío gratis ${freeShippingReach(promo, (c) => formatMoney(c, store.currency, store.locale), store.country)}`
+          : null
+      }
+      cutoff={cutoff}
+      serverNow={serverNow}
+    />
+  );
+}
+
 export default async function StoreLayout({ children, params }: Props) {
   const { storeId } = await params;
   if (!(await storefrontSchemaStatus()).ok) return <Maintenance />;
@@ -127,22 +171,20 @@ export default async function StoreLayout({ children, params }: Props) {
   // Las fotos vienen del almacenamiento (otro dominio): abrir la conexión desde
   // el principio adelanta la imagen principal (LCP) en el celular.
   const mediaOrigin = new URL(mediaUrl("")).origin;
-  const [menus, nonce, cart, discovery, categoryThumbs, policies, methods, flags, shippingPromo] =
-    await Promise.all([
-      getMenus(store.id),
-      headers().then((h) => h.get("x-nonce") ?? undefined),
-      // Sin caché: depende de la cookie del comprador (§44.7).
-      getCart(store.id).catch(() => null),
-      getDiscoverySummary(store.id),
-      getCategoryThumbs(store.id),
-      getPolicyLinks(store.id),
-      paymentMethods(store.id).catch(() => []),
-      storeFlags(store.id),
-      // El carrito lateral (solo con un look) dice el envío gratis real de la tienda.
-      storeLook(store.theme?.key)
-        ? getShippingPromo(store.id).catch(() => null)
-        : Promise.resolve(null),
-    ]);
+  // Solo lo que se dibuja ARRIBA del contenido (encabezado, menú, barra de
+  // categorías, contador del carrito) detiene el layout: un respaldo de otra altura
+  // movería la página. El pie (políticas y métodos de pago) y el envío gratis del
+  // carrito lateral llegan después en su propio <Suspense> (MM-003, BL-18), así el
+  // contenido (y su esqueleto) no esperan esas lecturas.
+  const [menus, nonce, cart, discovery, categoryThumbs, flags] = await Promise.all([
+    getMenus(store.id),
+    headers().then((h) => h.get("x-nonce") ?? undefined),
+    // Sin caché: depende de la cookie del comprador (§44.7).
+    getCart(store.id).catch(() => null),
+    getDiscoverySummary(store.id),
+    getCategoryThumbs(store.id),
+    storeFlags(store.id),
+  ]);
   // Foto de cada categoría por enlace (misión Panel, Paso A): menú y barra.
   const thumbs = Object.fromEntries(
     Object.entries(categoryThumbs).map(([path, image]) => [
@@ -276,19 +318,15 @@ export default async function StoreLayout({ children, params }: Props) {
       <main id="contenido" className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:py-8">
         {children}
       </main>
-      <CheckoutChrome
-        checkout={<CheckoutFooter store={shownStore} policies={policies} />}
-        regular={
-          <StoreFooter
-            store={shownStore}
-            menu={menus.footer}
-            settings={settings}
-            discovery={discoveryLinks}
-            policies={policies}
-            providers={methods.map((m) => m.provider)}
-          />
-        }
-      />
+      {/* Debajo del contenido: mientras llega no mueve nada de lo que ya se ve. */}
+      <Suspense fallback={<div aria-hidden="true" className="min-h-40" />}>
+        <Footer
+          store={shownStore}
+          menu={menus.footer}
+          settings={settings}
+          discovery={discoveryLinks}
+        />
+      </Suspense>
       {/* Botón flotante de WhatsApp solo si la tienda lo configuró (las tres tiendas
           de referencia lo tienen; pulido visual). Sube cuando hay barra de compra. */}
       {/* En un <aside> con nombre: todo el contenido queda dentro de una región
@@ -310,15 +348,15 @@ export default async function StoreLayout({ children, params }: Props) {
       ) : null}
       {/* Con un look, al agregar se abre el carrito lateral; si no, el aviso flotante. */}
       {look ? (
-        <CartSheet
-          shippingNote={
-            shippingPromo
-              ? `Envío gratis ${freeShippingReach(shippingPromo, (c) => formatMoney(c, store.currency, store.locale), store.country)}`
-              : null
+        // El carrito lateral está cerrado al cargar: mientras llega el envío gratis
+        // se monta sin la nota, para que «Agregar» lo abra desde el primer momento.
+        <Suspense
+          fallback={
+            <CartSheet shippingNote={null} cutoff={LOOK_CUTOFF[look]} serverNow={renderedAt} />
           }
-          cutoff={LOOK_CUTOFF[look]}
-          serverNow={renderedAt}
-        />
+        >
+          <LookCartSheet store={store} cutoff={LOOK_CUTOFF[look]} serverNow={renderedAt} />
+        </Suspense>
       ) : (
         <CartToast />
       )}

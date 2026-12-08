@@ -13,9 +13,10 @@ const config = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8
 };
 
 function run(ref: string | undefined): number | null {
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH };
+  const env: Record<string, string> = { PATH: process.env.PATH ?? "" };
   if (ref !== undefined) env.VERCEL_GIT_COMMIT_REF = ref;
-  return spawnSync("sh", ["-c", config.ignoreCommand], { env }).status;
+  return spawnSync("sh", ["-c", config.ignoreCommand], { env: env as unknown as NodeJS.ProcessEnv })
+    .status;
 }
 
 describe("vercel.json ignoreCommand", () => {

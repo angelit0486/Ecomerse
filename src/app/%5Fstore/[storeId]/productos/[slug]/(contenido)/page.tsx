@@ -28,22 +28,22 @@ import { LOOK_CUTOFF, storeLook } from "@/lib/theme/looks";
 import { ThemeSettingsV2, type PaymentMethod } from "@/lib/theme/schema";
 import { SafeHtml } from "@/ui/safe-html";
 
-import { Badges } from "../../_components/badges";
-import { Breadcrumb } from "../../_components/breadcrumb";
-import { DeliveryCountdown } from "../../_components/delivery-countdown";
-import { AVAILABILITY_LABELS, money } from "../../_components/format";
-import { PAYMENT_LABELS } from "../../_components/header";
-import { JsonLd } from "../../_components/json-ld";
-import { ProductGallery } from "../../_components/product-gallery";
-import { SectionHeading } from "../../_components/home-sections";
-import { Stars } from "../../_components/stars";
-import { ProductGrid } from "../../_components/rated-product-grid";
-import { ProductAttributes } from "../../_components/product-attributes";
-import { ProductReviews } from "../../_components/product-reviews";
-import { SupplementInfo } from "../../_components/supplement-info";
-import { AddToCart } from "../../_components/add-to-cart";
-import { UnpublishedBadge, UnpublishedNotice } from "../../_components/unpublished";
-import { VariantSelector } from "../../_components/variant-selector";
+import { Badges } from "../../../_components/badges";
+import { Breadcrumb } from "../../../_components/breadcrumb";
+import { DeliveryCountdown } from "../../../_components/delivery-countdown";
+import { AVAILABILITY_LABELS, money } from "../../../_components/format";
+import { PAYMENT_LABELS } from "../../../_components/header";
+import { JsonLd } from "../../../_components/json-ld";
+import { ProductGallery } from "../../../_components/product-gallery";
+import { SectionHeading } from "../../../_components/home-sections";
+import { Stars } from "../../../_components/stars";
+import { ProductGrid } from "../../../_components/rated-product-grid";
+import { ProductAttributes } from "../../../_components/product-attributes";
+import { ProductReviews } from "../../../_components/product-reviews";
+import { SupplementInfo } from "../../../_components/supplement-info";
+import { AddToCart } from "../../../_components/add-to-cart";
+import { UnpublishedBadge, UnpublishedNotice } from "../../../_components/unpublished";
+import { VariantSelector } from "../../../_components/variant-selector";
 
 type Props = { params: Promise<{ storeId: string; slug: string }> };
 

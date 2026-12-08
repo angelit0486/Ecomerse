@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { getStorefront } from "@/server/storefront/context";
 import { pageMetadata } from "@/server/storefront/seo";
 
-import { ProductListing, type SearchParams } from "../_components/listing";
+import { ProductListing, type SearchParams } from "../../_components/listing";
 
 type Props = { params: Promise<{ storeId: string }>; searchParams: Promise<SearchParams> };
 
