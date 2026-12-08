@@ -93,7 +93,7 @@ for (const [label, path, fn] of [
   });
 }
 
-test("lo que no existe sigue en 404: ruta, producto y categoría", async ({ request }) => {
+test("lo que no existe sigue en 404: ruta, producto y categoría", async ({ page }) => {
   const store = await newStore("ldn");
   for (const path of [
     "/no-existe",
@@ -102,8 +102,9 @@ test("lo que no existe sigue en 404: ruta, producto y categoría", async ({ requ
     "/categoria/a/b/c/d/e/f/g/h/i",
     "/categoria/MAYUSCULAS",
   ]) {
-    const res = await request.get(`${store.origin}${path}`);
-    expect(res.status(), path).toBe(404);
+    // Con el navegador: Node no resuelve los subdominios de localhost.
+    const res = await page.goto(`${store.origin}${path}`);
+    expect(res?.status(), path).toBe(404);
   }
-  expect((await request.get(`${store.origin}/productos`)).status()).toBe(200);
+  expect((await page.goto(`${store.origin}/productos`))?.status()).toBe(200);
 });
