@@ -41,24 +41,26 @@ PRUVA tiene **una base técnica sólida y muy probada**:
 
 Todos en el worktree de `9fd3e34`, con Node 24.22.3, pnpm 10.28.0 y PostgreSQL 16 local.
 
-| Comando | Resultado | Evidencia |
-| ------- | --------- | --------- |
-| `pnpm install --frozen-lockfile` | PASS | `Done in 8.1s` |
-| `pnpm lint` | **PASS** (EXIT 0) | `eslint . --max-warnings=0` sin salida |
-| `pnpm typecheck` | **PASS** (EXIT 0) | `tsc --noEmit` sin errores |
-| `pnpm test` | **PASS**: 209 archivos y **1,796 de 1,796** pruebas | `Test Files 209 passed (209) / Tests 1796 passed (1796)` |
-| `pnpm db:test` (pgTAP) | **PASS**: 160 archivos y **3,330** aserciones | `Files=160, Tests=3330 … Result: PASS` |
-| `pnpm db:test` (integración) | **PASS**: 43 archivos y **468 de 468** | `Test Files 43 passed (43) / Tests 468 passed (468)` |
-| `pnpm audit --prod` | PASS | `No known vulnerabilities found` |
-| `pnpm stack install` + `stack up` | PASS | Binarios con sha256 fijado; Storage compilado |
-| `pnpm build` (con variables de CI) | PASS | `ƒ (Dynamic) server-rendered on demand` |
-| `pnpm test:stack` | **PASS**: 4 archivos y **29 de 29** | `Tests 29 passed (29)` |
-| `pnpm test:e2e` | E2E_RESULTADO | E2E_EVIDENCIA |
+| Comando                                                     | Resultado                                                 | Evidencia                                                |
+| ----------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`                            | PASS                                                      | `Done in 8.1s`                                           |
+| `pnpm lint`                                                 | **PASS** (EXIT 0)                                         | `eslint . --max-warnings=0` sin salida                   |
+| `pnpm typecheck`                                            | **PASS** (EXIT 0)                                         | `tsc --noEmit` sin errores                               |
+| `pnpm test`                                                 | **PASS**: 209 archivos y **1,796 de 1,796** pruebas       | `Test Files 209 passed (209) / Tests 1796 passed (1796)` |
+| `pnpm db:test` (pgTAP)                                      | **PASS**: 160 archivos y **3,330** aserciones             | `Files=160, Tests=3330 … Result: PASS`                   |
+| `pnpm db:test` (integración)                                | **PASS**: 43 archivos y **468 de 468**                    | `Test Files 43 passed (43) / Tests 468 passed (468)`     |
+| `pnpm audit --prod`                                         | PASS                                                      | `No known vulnerabilities found`                         |
+| `pnpm stack install` + `stack up`                           | PASS                                                      | Binarios con sha256 fijado; Storage compilado            |
+| `pnpm build` (con variables de CI)                          | PASS                                                      | `ƒ (Dynamic) server-rendered on demand`                  |
+| `pnpm test:stack`                                           | **PASS**: 4 archivos y **29 de 29**                       | `Tests 29 passed (29)`                                   |
+| `pnpm test:e2e` (Playwright, 1 worker)                      | **PASS**: **198 de 198**, 0 reintentos, 17.5 min          | `198 passed (17.5m)` · `test:e2e EXIT=0`                 |
+| Capturas, axe y web-vitals (guion propio, solo stack local) | 50 capturas; axe: 0 _critical_, 1 _serious_, 2 _moderate_ | `capturas/resultados.json` (ver `UX_VISUAL_AUDIT.md`)    |
 
 **Diferencias con CI** que pueden cambiar resultados de E2E:
 
 - el Chromium preinstalado es la versión 158.0.8127.36, mientras CI usa la 141 que trae Playwright 1.56.1;
-- el sandbox comparte CPU con el resto de la sesión.
+- el sandbox comparte CPU con el resto de la sesión;
+- el guion local que replica CI espera la app con `curl` a `http://localhost:3000/api/health`, igual que `ci.yml`; es la única llamada `curl` y no sale de la máquina.
 
 ## 3. Configuración de producción (solo nombres de variables, 2026-12-08)
 
@@ -75,13 +77,13 @@ Todos en el worktree de `9fd3e34`, con Node 24.22.3, pnpm 10.28.0 y PostgreSQL 1
 
 **Ausentes**, con lo que hacen inoperante cada una:
 
-| Variable que falta | Qué deja inoperante | Código |
-| ------------------ | ------------------- | ------ |
-| `SEND_EMAIL_HOOK_SECRET` | Códigos de acceso del comprador | `src/app/api/auth/email-hook/route.ts:21` (responde 404) |
-| `STRIPE_SECRET_KEY`, `STRIPE_BILLING_WEBHOOK_SECRET` | Cobro de planes SaaS | `src/server/billing/stripe-billing.ts:27` |
-| `PAYMENT_CREDENTIALS_KEY`, `MERCADOPAGO_CLIENT_ID`, `MERCADOPAGO_CLIENT_SECRET` | Mercado Pago por tienda (OAuth, ADR-041) | `src/server/payments/registry.ts:33-53` |
-| `RESEND_WEBHOOK_SECRET` | Rebotes y quejas de correo | `src/app/api/webhooks/email/resend/route.ts:23` |
-| `MIGRATION_DATABASE_URL` | Migración automática al desplegar (hoy es manual) | `scripts/deploy/migrate.mjs` |
+| Variable que falta                                                              | Qué deja inoperante                               | Código                                                   |
+| ------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| `SEND_EMAIL_HOOK_SECRET`                                                        | Códigos de acceso del comprador                   | `src/app/api/auth/email-hook/route.ts:21` (responde 404) |
+| `STRIPE_SECRET_KEY`, `STRIPE_BILLING_WEBHOOK_SECRET`                            | Cobro de planes SaaS                              | `src/server/billing/stripe-billing.ts:27`                |
+| `PAYMENT_CREDENTIALS_KEY`, `MERCADOPAGO_CLIENT_ID`, `MERCADOPAGO_CLIENT_SECRET` | Mercado Pago por tienda (OAuth, ADR-041)          | `src/server/payments/registry.ts:33-53`                  |
+| `RESEND_WEBHOOK_SECRET`                                                         | Rebotes y quejas de correo                        | `src/app/api/webhooks/email/resend/route.ts:23`          |
+| `MIGRATION_DATABASE_URL`                                                        | Migración automática al desplegar (hoy es manual) | `scripts/deploy/migrate.mjs`                             |
 
 **Plataforma:**
 
@@ -90,12 +92,12 @@ Todos en el worktree de `9fd3e34`, con Node 24.22.3, pnpm 10.28.0 y PostgreSQL 1
 
 ## 4. Salud de producción (Vercel, últimos 7 días, `get_runtime_errors`)
 
-| Grupo | Conteo | Usuarios | Rutas | Último |
-| ----- | ------ | -------- | ----- | ------ |
-| `Task timed out after 30 seconds` | 237 | 48 | Todas las de `/_store/*`: inicio, categoría, producto, carrito, checkout, cuenta | 2026-12-08 18:16 |
-| `canceling statement due to statement timeout` (57014) | 6 + 21 grupos de revalidación | ~40 | Lecturas de la tienda: `get_category`, `get_store_public`, `list_facets`, `card_variants`, `rating_summaries`, `get_home` | 2026-12-08 06:56 |
-| **`malformed array literal` (22P02)** en `storefront.rating_summaries` | 2 | 2 | `/_store/[storeId]/productos/[slug]` | 2026-12-08 06:19 |
-| `AppError unauthenticated` en la vista previa de apariencia | 1 | 1 | `/admin/[storeHandle]/apariencia/vista-previa` | 2026-12-08 20:04 |
+| Grupo                                                                  | Conteo                        | Usuarios | Rutas                                                                                                                     | Último           |
+| ---------------------------------------------------------------------- | ----------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `Task timed out after 30 seconds`                                      | 237                           | 48       | Todas las de `/_store/*`: inicio, categoría, producto, carrito, checkout, cuenta                                          | 2026-12-08 18:16 |
+| `canceling statement due to statement timeout` (57014)                 | 6 + 21 grupos de revalidación | ~40      | Lecturas de la tienda: `get_category`, `get_store_public`, `list_facets`, `card_variants`, `rating_summaries`, `get_home` | 2026-12-08 06:56 |
+| **`malformed array literal` (22P02)** en `storefront.rating_summaries` | 2                             | 2        | `/_store/[storeId]/productos/[slug]`                                                                                      | 2026-12-08 06:19 |
+| `AppError unauthenticated` en la vista previa de apariencia            | 1                             | 1        | `/admin/[storeHandle]/apariencia/vista-previa`                                                                            | 2026-12-08 20:04 |
 
 **Lectura:**
 
@@ -148,14 +150,14 @@ Su job «Stack local» falló por `category-media.spec.ts:58`. Su contenido ya e
 
 ## 6. Estrategia de ramas: estado real
 
-| Rama | Commit | Estado |
-| ---- | ------ | ------ |
-| `claude/ecommerce-regulated-platform-41vu1e` | `9fd3e34` | **Rama por defecto del repositorio y de producción en Vercel.** Sin protección. |
-| `producto/orden-10` | `9fd3e34` | Igual a producción; base de los PRs #31 y #32. |
-| `main` | `ea0176f` | **398 commits detrás y 0 delante** (`git rev-list --count`). Abandonada: un fast-forward no perdería nada. |
-| `audit/skydropx-envios` | `4117968` | +3 commits (Skydropx etapas 1-3, migraciones `20261203000100` a `20261203000300`). Vercel no la despliega (`ignoreCommand`). |
-| `audit/spacestreet` | `f8d8334` | +4 commits: los 3 anteriores más los recordatorios (migración `20261204000100`). |
-| Otras | — | 50 ramas remotas. Muchas `feat/*` y `fix/*` ya se integraron vía ramas `integracion/*` sin cerrar su PR. |
+| Rama                                         | Commit    | Estado                                                                                                                       |
+| -------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `claude/ecommerce-regulated-platform-41vu1e` | `9fd3e34` | **Rama por defecto del repositorio y de producción en Vercel.** Sin protección.                                              |
+| `producto/orden-10`                          | `9fd3e34` | Igual a producción; base de los PRs #31 y #32.                                                                               |
+| `main`                                       | `ea0176f` | **398 commits detrás y 0 delante** (`git rev-list --count`). Abandonada: un fast-forward no perdería nada.                   |
+| `audit/skydropx-envios`                      | `4117968` | +3 commits (Skydropx etapas 1-3, migraciones `20261203000100` a `20261203000300`). Vercel no la despliega (`ignoreCommand`). |
+| `audit/spacestreet`                          | `f8d8334` | +4 commits: los 3 anteriores más los recordatorios (migración `20261204000100`).                                             |
+| Otras                                        | —         | 50 ramas remotas. Muchas `feat/*` y `fix/*` ya se integraron vía ramas `integracion/*` sin cerrar su PR.                     |
 
 **Cómo se integra hoy:** las ramas de trabajo se unen a una rama de integración (p. ej. `integracion/m8`, ver `deec8e6`), que luego avanza la rama de producción, **sin PR ni checks obligatorios**.
 
@@ -176,19 +178,19 @@ Su job «Stack local» falló por `category-media.spec.ts:58`. Su contenido ya e
 
 Todas las rutas usan `runtime = "nodejs"` y `dynamic = "force-dynamic"`. Las que reciben cuerpo lo leen con tope real de bytes (`readBodyLimited`).
 
-| Ruta | Método | Autenticación | Entrada | Salida y errores |
-| ---- | ------ | ------------- | ------- | ---------------- |
-| `/api/health` | GET | Pública | — | 200 con estado básico |
-| `/api/health/ready` | GET | Pública | — | Readiness; consulta la base con caché (PR #27, ya en producción) |
-| `/api/jobs/run` | GET / POST | GET con `Bearer CRON_SECRET`, o POST firmado con HMAC en `x-jobs-signature` (`JOBS_HMAC_SECRET`) | POST de hasta `MAX_BODY_BYTES` | 200 resumen · 401 `unauthenticated` (`AppError`) · 413 `payload_too_large` · `maxDuration` 60 s |
-| `/api/auth/email-hook` | POST | Firma Standard Webhooks con `SEND_EMAIL_HOOK_SECRET` | JSON de Supabase Auth, hasta 64 KiB | **404 si falta el secreto (hoy en producción)** · 413 · 401 si la firma no vale |
-| `/api/csp-report` | POST / OPTIONS | Pública, con CORS | Reporte CSP | 204 · 400 si viene mal formado · 413 |
-| `/api/email/unsubscribe/cart` | POST | HMAC del enlace (`ORDER_LINK_SECRET`; `s`, `store` y `hash` en la consulta) | — | 200 `{ok:true}` · 400 `{ok:false}` con firma inválida · 500 |
-| `/api/payments/mercadopago/callback` | GET | Estado OAuth firmado (`verifyPending`) | `code` y `state` | Redirección al panel · `AppError("provider_error")` |
-| `/api/webhooks/payments/mercadopago` | POST | `x-signature` con HMAC y ventana de ±5 min (`MERCADOPAGO_WEBHOOK_SECRET`) | Hasta 256 KiB | 200 `{received:true}` · 404 si no está configurado · 413 · 4xx con firma inválida · 500 para que el proveedor reintente |
-| `/api/webhooks/payments/stripe` | POST | `stripe-signature` (Connect) | Hasta `MAX_BODY_BYTES` | Igual que la anterior · 404 sin configuración |
-| `/api/webhooks/billing/stripe` | POST | `stripe-signature` (`STRIPE_BILLING_WEBHOOK_SECRET`) | Hasta `MAX_BODY_BYTES` | **404 hoy (sin `STRIPE_*`)** · 413 · 500 |
-| `/api/webhooks/email/resend` | POST | Firma Svix (`RESEND_WEBHOOK_SECRET`) | Hasta `MAX_BODY_BYTES` | **404 hoy (sin secreto)** · 401 auditado (`system.record_webhook_rejection`) · 500 |
+| Ruta                                 | Método         | Autenticación                                                                                    | Entrada                             | Salida y errores                                                                                                        |
+| ------------------------------------ | -------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `/api/health`                        | GET            | Pública                                                                                          | —                                   | 200 con estado básico                                                                                                   |
+| `/api/health/ready`                  | GET            | Pública                                                                                          | —                                   | Readiness; consulta la base con caché (PR #27, ya en producción)                                                        |
+| `/api/jobs/run`                      | GET / POST     | GET con `Bearer CRON_SECRET`, o POST firmado con HMAC en `x-jobs-signature` (`JOBS_HMAC_SECRET`) | POST de hasta `MAX_BODY_BYTES`      | 200 resumen · 401 `unauthenticated` (`AppError`) · 413 `payload_too_large` · `maxDuration` 60 s                         |
+| `/api/auth/email-hook`               | POST           | Firma Standard Webhooks con `SEND_EMAIL_HOOK_SECRET`                                             | JSON de Supabase Auth, hasta 64 KiB | **404 si falta el secreto (hoy en producción)** · 413 · 401 si la firma no vale                                         |
+| `/api/csp-report`                    | POST / OPTIONS | Pública, con CORS                                                                                | Reporte CSP                         | 204 · 400 si viene mal formado · 413                                                                                    |
+| `/api/email/unsubscribe/cart`        | POST           | HMAC del enlace (`ORDER_LINK_SECRET`; `s`, `store` y `hash` en la consulta)                      | —                                   | 200 `{ok:true}` · 400 `{ok:false}` con firma inválida · 500                                                             |
+| `/api/payments/mercadopago/callback` | GET            | Estado OAuth firmado (`verifyPending`)                                                           | `code` y `state`                    | Redirección al panel · `AppError("provider_error")`                                                                     |
+| `/api/webhooks/payments/mercadopago` | POST           | `x-signature` con HMAC y ventana de ±5 min (`MERCADOPAGO_WEBHOOK_SECRET`)                        | Hasta 256 KiB                       | 200 `{received:true}` · 404 si no está configurado · 413 · 4xx con firma inválida · 500 para que el proveedor reintente |
+| `/api/webhooks/payments/stripe`      | POST           | `stripe-signature` (Connect)                                                                     | Hasta `MAX_BODY_BYTES`              | Igual que la anterior · 404 sin configuración                                                                           |
+| `/api/webhooks/billing/stripe`       | POST           | `stripe-signature` (`STRIPE_BILLING_WEBHOOK_SECRET`)                                             | Hasta `MAX_BODY_BYTES`              | **404 hoy (sin `STRIPE_*`)** · 413 · 500                                                                                |
+| `/api/webhooks/email/resend`         | POST           | Firma Svix (`RESEND_WEBHOOK_SECRET`)                                                             | Hasta `MAX_BODY_BYTES`              | **404 hoy (sin secreto)** · 401 auditado (`system.record_webhook_rejection`) · 500                                      |
 
 **Server actions:** 44 archivos `"use server"` con 165 funciones exportadas.
 
@@ -198,17 +200,46 @@ Todas las rutas usan `runtime = "nodejs"` y `dynamic = "force-dynamic"`. Las que
 - **Errores:** salen como `AppError` mapeado (`src/server/errors.ts`), con el formato `{ ok:false, error:{ code, message, request_id } }`. `reportActionError` registra sin PII.
 - **Inventario completo:** archivo, número de funciones y guardas, en la tabla A1 del anexo.
 
+## 8. Comparación con `audit/spacestreet` (`f8d8334`)
+
+`git log 9fd3e34..origin/audit/spacestreet` muestra 4 commits: 66 archivos, +6,320 y −62 líneas.
+
+| Commit    | Contenido                                                                    | Migración                                 |
+| --------- | ---------------------------------------------------------------------------- | ----------------------------------------- |
+| `a54bcbd` | Conectar Skydropx por tienda (ADR-074, etapa 1)                              | `20261203000100_skydropx_carrier.sql`     |
+| `7e4430e` | Cotización en vivo en el checkout con tarifas de respaldo (etapa 2)          | `20261203000200_skydropx_live_quotes.sql` |
+| `4117968` | Guía automática al confirmarse el pago (etapa 3)                             | `20261203000300_skydropx_labels.sql`      |
+| `f8d8334` | Recordatorios al comprador y tienda resistente a base lenta (`optionalRead`) | `20261204000100_customer_reminders.sql`   |
+
+- **Fuera de producción:** ninguna de esas 4 migraciones está en producción, y la rama no despliega por `ignoreCommand`.
+- **Pruebas en la sesión anterior:** se verificó en esa rama con `pnpm verify` (1,844 pruebas) y `pnpm db:test` (3,445 pgTAP y 471 de integración).
+- **CI:** falla solo por la prueba E2E descrita en §5.
+- **Lo que aporta contra el problema principal:** `optionalRead`, el modo degradado de la tienda, ataca los _timeouts_ de §4. Por eso integrar esta rama es parte de MM-003 y MM-005 (`ENGINEERING_BACKLOG.md`).
+
+## 9. Lo no verificado (UNVERIFIED) y por qué
+
+| Qué                                                         | Por qué no se verificó                                                                                                                                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Apariencia y velocidad reales de los dominios de producción | Desde este entorno el proxy rechaza el túnel (`ERR_TUNNEL_CONNECTION_FAILED`)                                                                                                                                             |
+| Causa exacta de los `statement_timeout`                     | Los registros de Vercel no traen el plan de la consulta. `pg_stat_statements` de producción no se consultó: es la base de producción y la misión prohíbe actuar contra ella fuera de lectura de configuración.            |
+| Por qué `22P02` es intermitente                             | Hipótesis de postgres.js sin reproducción local                                                                                                                                                                           |
+| Pagos reales con Mercado Pago y Stripe                      | Solo con simuladores (E2E); no hay credenciales de prueba autorizadas en esta sesión                                                                                                                                      |
+| Correo real (Resend)                                        | E2E usa Mailpit                                                                                                                                                                                                           |
+| RLS de la base de producción                                | Se verificó en la base local reconstruida desde las 183 migraciones. Que producción tenga exactamente esas migraciones se tomó de la lista de migraciones aplicadas (sesión anterior), no de una comparación de esquemas. |
+| Contraste de los temas de comerciante y lector de pantalla  | Fuera del alcance de axe automático                                                                                                                                                                                       |
+| CI en GitHub de la rama `audit/mm-001`                      | La rama solo contiene documentos; su resultado se verá en Actions                                                                                                                                                         |
+
 ## Anexo A1. Server actions por archivo
 
 Solo rutas; las funciones están en cada archivo. «Guardas» = llamadas detectadas en el archivo.
 
-| Archivo (`src/app/…`) | Funciones | Guardas detectadas |
-| --------------------- | --------- | ------------------ |
-| `%5Fstore/[storeId]/carrito/actions.ts` | 6 | `verifyFakePaymentSignature` + funciones `storefront.*` |
-| `%5Fstore/[storeId]/carrito/reminder-actions.ts` | 2 | `verifyOptout` (HMAC) |
-| `%5Fstore/[storeId]/cuenta/actions.ts` | 6 | `verifyOtp`, `verifyCode`, `callRpc` |
-| `%5Fstore/[storeId]/pedido/[orderId]/{link,return,review}-actions.ts` | 1 / 1 / 2 | Token de invitado + `storefront.*` |
-| `(acceso)/actions.ts` | 9 | `verifyLoginCode`, `verifyOtp`, `verifyTotp`, `getSession` |
-| `admin/[storeHandle]/**/actions.ts` (31 archivos) | 117 | `callRpc` (guarda en la base); algunos `getStoreContext` y `hasPermission` |
-| `admin/tiendas/nueva/actions.ts` | 1 | `callRpc` |
-| `platform/actions.ts` · `platform/cumplimiento/actions.ts` | 11 · 3 | `requirePlatformRole` + `callRpc` |
+| Archivo (`src/app/…`)                                                 | Funciones | Guardas detectadas                                                         |
+| --------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------- |
+| `%5Fstore/[storeId]/carrito/actions.ts`                               | 6         | `verifyFakePaymentSignature` + funciones `storefront.*`                    |
+| `%5Fstore/[storeId]/carrito/reminder-actions.ts`                      | 2         | `verifyOptout` (HMAC)                                                      |
+| `%5Fstore/[storeId]/cuenta/actions.ts`                                | 6         | `verifyOtp`, `verifyCode`, `callRpc`                                       |
+| `%5Fstore/[storeId]/pedido/[orderId]/{link,return,review}-actions.ts` | 1 / 1 / 2 | Token de invitado + `storefront.*`                                         |
+| `(acceso)/actions.ts`                                                 | 9         | `verifyLoginCode`, `verifyOtp`, `verifyTotp`, `getSession`                 |
+| `admin/[storeHandle]/**/actions.ts` (31 archivos)                     | 117       | `callRpc` (guarda en la base); algunos `getStoreContext` y `hasPermission` |
+| `admin/tiendas/nueva/actions.ts`                                      | 1         | `callRpc`                                                                  |
+| `platform/actions.ts` · `platform/cumplimiento/actions.ts`            | 11 · 3    | `requirePlatformRole` + `callRpc`                                          |

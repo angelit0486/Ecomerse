@@ -22,20 +22,20 @@
 
 ## Resumen
 
-| #   | Dominio                   | Estado                                                      | Lo que falta para venderlo                                                                 |
-| --- | ------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 1   | Core y Multi-tenancy      | IMPLEMENTED_AND_TESTED                                      | Producción comparte proyecto Supabase con staging, en el plan Free (ver SEC-P1-02)         |
-| 2   | Product Intelligence      | PARTIALLY_IMPLEMENTED                                       | Solo reglas fijas (alertas, salud, calidad del catálogo); sin análisis de demanda ni precio |
-| 3   | Supplier Hub              | PARTIALLY_IMPLEMENTED                                       | Un único adaptador `manual`; ninguna integración con proveedores por API                   |
-| 4   | Catalog Engine            | IMPLEMENTED_AND_TESTED                                      | —                                                                                          |
-| 5   | Store Factory             | IMPLEMENTED_AND_TESTED                                      | Alta autoservicio no aprobada (ADR-045)                                                    |
-| 6   | Profit Engine             | PARTIALLY_IMPLEMENTED                                       | No descuenta comisiones de pago ni costo de envío; apagado por interruptor                 |
-| 7   | Inventory                 | IMPLEMENTED_AND_TESTED                                      | PR #32 en borrador («Qué pedir» sugiere 0)                                                 |
-| 8   | Order & Fulfillment       | IMPLEMENTED_AND_TESTED (núcleo) · paquetería PARTIALLY       | Guías Skydropx solo en `audit/skydropx-envios`, no en producción                           |
-| 9   | Marketing & Sales         | PARTIALLY_IMPLEMENTED                                       | Promociones automáticas y mayoreo solo en el PR #37; sin campañas ni píxeles de medición   |
-| 10  | Customer Ops              | IMPLEMENTED_AND_TESTED                                      | Enmascarar PII para roles de lectura (ADR-054) sin aprobar                                 |
-| 11  | AI & Automation           | Automatización: IMPLEMENTED_AND_TESTED · IA: NOT_IMPLEMENTED | Cero código de IA; la cola corre una vez al día en Vercel Hobby                            |
-| 12  | SaaS Billing & BI         | Billing: IMPLEMENTED_UNVERIFIED · BI: IMPLEMENTED_AND_TESTED | Producción no tiene ninguna variable `STRIPE_*`; los precios aprobados siguen en el PR #28  |
+| #   | Dominio              | Estado                                                       | Lo que falta para venderlo                                                                  |
+| --- | -------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| 1   | Core y Multi-tenancy | IMPLEMENTED_AND_TESTED                                       | Producción comparte proyecto Supabase con staging, en el plan Free (ver SEC-P1-02)          |
+| 2   | Product Intelligence | PARTIALLY_IMPLEMENTED                                        | Solo reglas fijas (alertas, salud, calidad del catálogo); sin análisis de demanda ni precio |
+| 3   | Supplier Hub         | PARTIALLY_IMPLEMENTED                                        | Un único adaptador `manual`; ninguna integración con proveedores por API                    |
+| 4   | Catalog Engine       | IMPLEMENTED_AND_TESTED                                       | —                                                                                           |
+| 5   | Store Factory        | IMPLEMENTED_AND_TESTED                                       | Alta autoservicio no aprobada (ADR-045)                                                     |
+| 6   | Profit Engine        | PARTIALLY_IMPLEMENTED                                        | No descuenta comisiones de pago ni costo de envío; apagado por interruptor                  |
+| 7   | Inventory            | IMPLEMENTED_AND_TESTED                                       | PR #32 en borrador («Qué pedir» sugiere 0)                                                  |
+| 8   | Order & Fulfillment  | IMPLEMENTED_AND_TESTED (núcleo) · paquetería PARTIALLY       | Guías Skydropx solo en `audit/skydropx-envios`, no en producción                            |
+| 9   | Marketing & Sales    | PARTIALLY_IMPLEMENTED                                        | Promociones automáticas y mayoreo solo en el PR #37; sin campañas ni píxeles de medición    |
+| 10  | Customer Ops         | IMPLEMENTED_AND_TESTED                                       | Enmascarar PII para roles de lectura (ADR-054) sin aprobar                                  |
+| 11  | AI & Automation      | Automatización: IMPLEMENTED_AND_TESTED · IA: NOT_IMPLEMENTED | Cero código de IA; la cola corre una vez al día en Vercel Hobby                             |
+| 12  | SaaS Billing & BI    | Billing: IMPLEMENTED_UNVERIFIED · BI: IMPLEMENTED_AND_TESTED | Producción no tiene ninguna variable `STRIPE_*`; los precios aprobados siguen en el PR #28  |
 
 ## Detalle por dominio
 
