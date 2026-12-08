@@ -7,9 +7,9 @@ import { getStorefront } from "@/server/storefront/context";
 import { smallMediaUrl, srcSetFor } from "@/server/storefront/media-variants";
 import { canonicalUrl, excerpt, pageMetadata } from "@/server/storefront/seo";
 
-import { Breadcrumb } from "../../_components/breadcrumb";
-import { JsonLd } from "../../_components/json-ld";
-import { ProductListing, type SearchParams } from "../../_components/listing";
+import { Breadcrumb } from "../../../_components/breadcrumb";
+import { JsonLd } from "../../../_components/json-ld";
+import { ProductListing, type SearchParams } from "../../../_components/listing";
 
 type Props = {
   params: Promise<{ storeId: string; path: string[] }>;

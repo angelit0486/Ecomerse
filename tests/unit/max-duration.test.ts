@@ -70,7 +70,7 @@ describe("límite de ejecución de las páginas que corren la cola", () => {
     // El carrito y los listados usan addItem (carrito/actions.ts), que no arranca la cola.
     for (const entry of [
       "app/%5Fstore/[storeId]/carrito/page.tsx",
-      "app/%5Fstore/[storeId]/productos/[slug]/page.tsx",
+      "app/%5Fstore/[storeId]/productos/[slug]/(contenido)/page.tsx",
       "app/%5Fstore/[storeId]/robots.txt/route.ts",
     ]) {
       expect(queueingNames).not.toContain(entry);

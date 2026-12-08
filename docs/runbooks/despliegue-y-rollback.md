@@ -29,7 +29,7 @@ Reglas de separación:
    - escaneo de secretos (gitleaks) sobre todo el historial.
 3. Vercel despliega solo cada push de la rama.
 4. **Migraciones:** si la rama trae migraciones nuevas, se aplican a `pruva-staging` con uno de estos métodos:
-   - **Automático (recomendado):** con `MIGRATION_DATABASE_URL` en Vercel (solo en el entorno de staging), `pnpm build` corre `scripts/deploy/migrate.mjs` antes de compilar. Aplica en orden lo que falte, cada archivo en su transacción, y se detiene si un archivo ya aplicado cambió (comparación por sha256).
+   - **Automático (recomendado):** con `MIGRATION_DATABASE_URL` en Vercel (solo en el entorno de staging), `pnpm build` corre `scripts/deploy/migrate.mjs` antes de compilar. Aplica en orden lo que falte, cada archivo en su transacción, y se detiene si un archivo ya aplicado cambió (comparación por sha256). **Solo migra el despliegue de producción del proyecto** (`VERCEL_ENV=production`, la rama de despliegue): en una vista previa (`feat/*`, `fix/*`, `dependabot/*`…) `migrate.mjs` sale sin conectarse aunque la variable exista en Preview (`scripts/deploy/migrate-guard.mjs`, T-10). Fuera de Vercel (`pnpm deploy:migrate`, `pnpm build` en una máquina), **solo migra con la confirmación explícita** `PRUVA_MIGRATIONS_CONFIRM=production`; sin ella sale en 0 sin conectarse (MM-003). El motivo que se registra nunca incluye la cadena de conexión.
    - **Manual (lo que se usa hoy):** la base baja los archivos del repositorio en un commit fijo con `pg_net`, compara el sha256 de cada uno con el del repositorio y los aplica en una sola transacción, registrándolos en `supabase_migrations.schema_migrations` con su huella (`database-roles.md` §7). Se usó el 2026-10-29 para las 16 migraciones `20261025000100…20261029000800`.
 5. **Comprobación:** `select public.app_schema_version()` debe dar la misma versión que `EXPECTED_SCHEMA_VERSION` (`src/server/db/schema-version.ts`). Si la base va atrasada:
    - el panel y la consola muestran «Faltan migraciones de la base de datos»;
@@ -45,7 +45,7 @@ Reglas de separación:
    - Supabase → Advisors sin avisos nuevos de seguridad.
 2. CI verde en el commit exacto que se va a promover.
 3. **Respaldo:** en producción, confirmar que PITR está activo y anotar la hora («punto de regreso») antes de migrar.
-4. **Migraciones primero:** aplicar a producción las migraciones pendientes con el método automático (`MIGRATION_DATABASE_URL` del entorno Production) o con `migrate.mjs` desde una máquina de confianza. Comprobar `app_schema_version()`.
+4. **Migraciones primero:** aplicar a producción las migraciones pendientes con el método automático (`MIGRATION_DATABASE_URL` del entorno Production) o con `PRUVA_MIGRATIONS_CONFIRM=production pnpm deploy:migrate` desde una máquina de confianza (sin esa confirmación no migra). Comprobar `app_schema_version()`.
 5. **Código después:** en Vercel (proyecto de producción) → Deployments → el despliegue de ese commit → **Promote to Production**.
 6. Prueba de humo, de 10 minutos:
    - entrar al panel;

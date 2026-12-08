@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { GOAL_KEY } from "@/lib/catalog/attributes";
 import { lookStoreName, storeLook } from "@/lib/theme/looks";
@@ -23,6 +23,7 @@ import { HomeSections, SectionHeading, ViewAll } from "./_components/home-sectio
 import { JsonLd } from "./_components/json-ld";
 import { TrustBar } from "./_components/trust-bar";
 import { ProductGrid } from "./_components/rated-product-grid";
+import { StorefrontSkeleton } from "./_components/storefront-skeleton";
 
 /**
  * Inicio de la tienda (§20.2, F9-T02): las secciones que configuró la tienda
@@ -40,7 +41,20 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   });
 }
 
-export default async function StoreHomePage({ params }: Props) {
+/**
+ * MM-002 (UX-01): el esqueleto sale al instante y el inicio llega después. Aquí
+ * no hay 404 propio (tienda inexistente o suspendida la resuelve el layout, fuera
+ * de este límite), así que el código HTTP no cambia.
+ */
+export default function StoreHomePage({ params }: Props) {
+  return (
+    <Suspense fallback={<StorefrontSkeleton />}>
+      <StoreHome params={params} />
+    </Suspense>
+  );
+}
+
+async function StoreHome({ params }: Props) {
   const { store, preview } = await getStorefront((await params).storeId);
   const [home, facets, shipping] = await Promise.all([
     preview ? getHomePreview(store.id) : getHome(store.id),
