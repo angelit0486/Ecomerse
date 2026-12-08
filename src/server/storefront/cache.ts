@@ -54,6 +54,52 @@ export async function withConnectionRetry<R>(name: string, read: () => Promise<R
   }
 }
 
+/** Lo que espera una lectura opcional antes de mostrar la página sin ese dato. */
+export const OPTIONAL_READ_BUDGET_MS = 2500;
+
+/**
+ * Lectura que la página puede omitir (calificaciones, filtros, relacionados,
+ * promo de envío…). En producción la base a veces tarda o corta por
+ * statement_timeout (registros de Vercel y Supabase, 2026-11-27 a 12-04: 85
+ * páginas de tienda pasaron de 30 s). Si falla o tarda más que el presupuesto,
+ * se usa `fallback` y la página sale sin ese adorno en lugar de esperar o
+ * romperse. La consulta sigue en segundo plano y llena la caché para la próxima
+ * visita. Nunca para datos que deciden precio, existencias o la página misma.
+ */
+export async function optionalRead<R>(
+  name: string,
+  read: () => Promise<R>,
+  fallback: R,
+  budgetMs = OPTIONAL_READ_BUDGET_MS,
+): Promise<R> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), budgetMs);
+  });
+  const attempt = read().then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  try {
+    const result = await Promise.race([attempt, late]);
+    if (result === "late") {
+      log.warn("storefront.optional_read_slow", { read: name, budget_ms: budgetMs });
+      return fallback;
+    }
+    if ("error" in result) {
+      const code = (result.error as { code?: unknown } | null)?.code;
+      log.warn("storefront.optional_read_failed", {
+        read: name,
+        code: typeof code === "string" ? code : undefined,
+      });
+      return fallback;
+    }
+    return result.value;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Envuelve una lectura pública cuyo primer argumento es el storeId. */
 export function cachedRead<A extends [string, ...unknown[]], R>(
   name: string,
