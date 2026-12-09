@@ -202,12 +202,12 @@ export function bpsLabel(bps: number): string {
 
 /**
  * Porcentaje escrito por la persona («3.6», «3,6», «0.25») → puntos base
- * (360, 360, 25). null si no es un número válido entre 0 y 30 con hasta dos
- * decimales. Se analiza como texto: sin flotantes.
+ * (360, 360, 25). null si no es un número válido entre 0 y `maxBps` (30 % por
+ * defecto) con hasta dos decimales. Se analiza como texto: sin flotantes.
  */
-export function parsePercentToBps(input: string): number | null {
+export function parsePercentToBps(input: string, maxBps = 3000): number | null {
   const m = /^\s*(\d{1,2})(?:[.,](\d{1,2}))?\s*%?\s*$/.exec(input);
   if (!m) return null;
   const bps = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
-  return bps <= 3000 ? bps : null;
+  return bps <= maxBps ? bps : null;
 }

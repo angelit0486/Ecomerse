@@ -47,6 +47,7 @@ const TYPE_LABELS: Record<string, string> = {
   "domains.verify": "Verificar dominio",
   "catalog.publish_scheduled": "Publicación programada",
   "catalog.apply_sales": "Ofertas con fecha",
+  "catalog.safety_margin": "Margen de seguridad",
 };
 
 // La consola es de la plataforma: horas en la zona de la operación (México).

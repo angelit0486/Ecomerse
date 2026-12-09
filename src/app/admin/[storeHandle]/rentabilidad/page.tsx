@@ -18,13 +18,26 @@ import {
   profitReportSchema,
   revenueWithCost,
 } from "@/lib/profit/report";
+import {
+  SAFETY_ACTION_LABELS,
+  SAFETY_REASON_LABELS,
+  type SafetyMarginReport,
+  safetyMarginReportSchema,
+  signedBpsLabel,
+  withoutCostNote,
+} from "@/lib/profit/safety-margin";
 import { hasPermission } from "@/server/auth/context";
 import { getStoreContextForPage } from "@/server/auth/store-context-page";
 import { callRpc } from "@/server/db/rpc";
 import { createSupabaseServerClient } from "@/server/supabase/server";
 
 import { panelFlagEnabled } from "../_shared/panel-flags";
-import { PaymentFeeForm } from "./profit-forms";
+import {
+  PaymentFeeForm,
+  ReactivatedNotice,
+  ReactivateProductButton,
+  SafetyMarginForm,
+} from "./profit-forms";
 
 export const metadata: Metadata = { title: "Rentabilidad" };
 
@@ -88,6 +101,21 @@ export default async function ProfitPage({
       fixed={centsToInput(report.payment_fee_fixed)}
     />
   ) : null;
+  // Margen de seguridad (MM-006): solo con su interruptor. Si la lectura falla se
+  // dice, nunca se esconde la sección ni se muestra una lista vacía engañosa.
+  let safety: { report: SafetyMarginReport } | { error: true } | null = null;
+  if (await panelFlagEnabled(supabase, ctx.store.id, "safety_margin")) {
+    try {
+      safety = {
+        report: safetyMarginReportSchema.parse(
+          await callRpc(supabase, "safety_margin_report", { p_store_id: ctx.store.id }),
+        ),
+      };
+    } catch {
+      safety = { error: true };
+    }
+  }
+  const canReactivate = hasPermission(ctx, "products.publish");
   // Sin costo completo, el aviso va arriba de las tarjetas y no en la lista gris del final.
   const notes = profitNotes(report, { includeMissingCost: coverage.state === "full" });
   const productsLink = canEditProducts ? (
@@ -402,6 +430,126 @@ export default async function ProfitPage({
             estimar las comisiones; los pagos manuales (efectivo o transferencia) no la llevan.
           </p>
           {feeForm}
+        </section>
+      )}
+      {safety && (
+        <section aria-labelledby="margen" className="space-y-3">
+          <h2 id="margen" className="font-semibold">
+            Margen de seguridad
+          </h2>
+          <p className="max-w-prose text-sm text-fg-muted">
+            Cada día revisamos el margen de tus productos a la venta con su costo (sin el impuesto
+            del precio). Si alguno queda por debajo del mínimo, te avisamos aquí; con «Pausar
+            automáticamente» también deja de verse en tu tienda. Nunca lo reactivamos solos.
+          </p>
+          {"error" in safety ? (
+            <p role="alert" className="rounded-md border border-fg p-4 text-sm">
+              No pudimos cargar el margen de seguridad. Recarga la página en un momento.
+            </p>
+          ) : (
+            <>
+              {canEditFee ? (
+                <SafetyMarginForm
+                  storeHandle={ctx.store.handle}
+                  percent={
+                    safety.report.min_margin_bps === null
+                      ? ""
+                      : bpsToInput(safety.report.min_margin_bps)
+                  }
+                  autoPause={safety.report.auto_pause}
+                />
+              ) : (
+                <p className="text-sm">
+                  {safety.report.min_margin_bps === null
+                    ? "Todavía no hay un margen mínimo configurado."
+                    : `Margen mínimo: ${signedBpsLabel(safety.report.min_margin_bps)}${safety.report.auto_pause ? ", con pausa automática" : ", solo aviso"}.`}
+                </p>
+              )}
+              {!safety.report.configured ? (
+                <p role="status" className="rounded-md border border-border p-4 text-sm">
+                  Configura un margen mínimo para empezar a revisar tus productos.
+                </p>
+              ) : null}
+              {withoutCostNote(safety.report.variants_without_cost) && (
+                <p role="status" className="text-sm text-fg-muted">
+                  {withoutCostNote(safety.report.variants_without_cost)}
+                </p>
+              )}
+              <ReactivatedNotice>
+                <h3 className="text-sm font-semibold">Productos bajo el margen mínimo</h3>
+                {safety.report.items.length === 0 ? (
+                  <p className="text-sm text-fg-muted">
+                    {safety.report.configured
+                      ? "Ninguno: todos los productos revisados están sobre el margen mínimo."
+                      : "Sin revisar todavía."}
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[40rem] text-sm">
+                      <caption className="sr-only">Productos bajo el margen mínimo</caption>
+                      <thead>
+                        <tr className="border-b border-border text-left">
+                          <th scope="col" className="py-2 pr-3 font-medium">
+                            Producto
+                          </th>
+                          <th scope="col" className="py-2 pr-3 text-right font-medium">
+                            Costo
+                          </th>
+                          <th scope="col" className="py-2 pr-3 text-right font-medium">
+                            Precio
+                          </th>
+                          <th scope="col" className="py-2 pr-3 text-right font-medium">
+                            Margen
+                          </th>
+                          <th scope="col" className="py-2 pr-3 font-medium">
+                            Motivo
+                          </th>
+                          <th scope="col" className="py-2 font-medium">
+                            <span className="sr-only">Acción</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {safety.report.items.map((item) => (
+                          <tr key={item.id} className="border-b border-border align-top">
+                            <td className="py-2 pr-3">
+                              <span className="font-medium">{item.product_title}</span>
+                              {item.sku && (
+                                <span className="block text-xs text-fg-muted">{item.sku}</span>
+                              )}
+                              <span className="block text-xs text-fg-muted">
+                                {SAFETY_ACTION_LABELS[item.action]}
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3 text-right tabular-nums">
+                              {m(item.unit_cost)}
+                            </td>
+                            <td className="py-2 pr-3 text-right tabular-nums">{m(item.price)}</td>
+                            <td className="py-2 pr-3 text-right tabular-nums">
+                              {signedBpsLabel(item.margin_bps)}
+                              <span className="block text-xs text-fg-muted">
+                                mínimo {signedBpsLabel(item.min_margin_bps)}
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3">{SAFETY_REASON_LABELS[item.reason]}</td>
+                            <td className="py-2">
+                              {canReactivate ? (
+                                <ReactivateProductButton
+                                  storeHandle={ctx.store.handle}
+                                  productId={item.product_id}
+                                  title={item.product_title}
+                                />
+                              ) : null}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </ReactivatedNotice>
+            </>
+          )}
         </section>
       )}
     </section>

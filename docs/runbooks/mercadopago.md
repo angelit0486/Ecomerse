@@ -58,7 +58,7 @@ Una tienda **sin** llaves propias cobraría con `MERCADOPAGO_ACCESS_TOKEN`: el d
 
 - **Definida:** solo esas tiendas pueden cobrar con tu cuenta sin llaves propias. Cualquier otra ve el aviso de error de pago y tiene que conectar su cuenta (paso 4). No se llama a Mercado Pago.
 - **Sin definir:** todo sigue como antes, pero cada vez que una tienda cobra con tu cuenta queda en el registro `payments.platform_token_fallback` con su `store_id` (una vez por tienda e instancia). **Consola → Salud → Preparación de cobros** muestra esta advertencia.
-- **Límite conocido:** la reconciliación automática de pagos y de reembolsos no trae la tienda (hacerlo requiere cambiar la base). Con la variable definida, esas re-consultas no usan tu cuenta para tiendas sin llaves propias; el webhook y el job de reembolso sí traen la tienda y funcionan normal para las tiendas listadas.
+- **Reconciliación:** desde la migración `20261210000100` (MM-006), la reconciliación automática de pagos y la de reembolsos también conocen la tienda. Con la variable definida, las tiendas listadas re-consultan con tu cuenta y las demás se rechazan antes de llamar a Mercado Pago, igual que el webhook y el job de reembolso.
 
 ## Prueba de punta a punta (pendiente)
 

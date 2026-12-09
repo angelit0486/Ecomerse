@@ -32,7 +32,7 @@ const SAMPLE = {
   MERCADOPAGO_CLIENT_ID: "7654321",
   MERCADOPAGO_CLIENT_SECRET: "paginasaludclient00000",
   PAYMENT_CREDENTIALS_KEY: "B".repeat(43) + "=",
-  STRIPE_SECRET_KEY: "sk_test_paginasalud0000",
+  STRIPE_SECRET_KEY: "sk_test_0000000000", // gitleaks:allow (valor ficticio de prueba)
   STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_paginasaludconnect",
   STRIPE_BILLING_WEBHOOK_SECRET: "whsec_paginasaludbilling",
   SEND_EMAIL_HOOK_SECRET: "v1,whsec_cGFnaW5hc2FsdWRob29rMDAwMA==",

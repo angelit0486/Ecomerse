@@ -193,6 +193,8 @@ const handlers: Array<[string, JobHandler]> = [
   ["compliance.recheck", lazy("compliance.recheck", compliance)],
   ["catalog.publish_scheduled", lazy("catalog.publish_scheduled", catalog)],
   ["catalog.apply_sales", lazy("catalog.apply_sales", catalog)],
+  // MM-006: margen de seguridad (avisa o pausa; nunca reactiva).
+  ["catalog.safety_margin", lazy("catalog.safety_margin", catalog)],
   ["domains.verify", lazy("domains.verify", domains)],
   // Dirección de la plataforma de una tienda nueva (2026-11-10).
   ["domains.attach_platform", lazy("domains.attach_platform", domains)],

@@ -21,6 +21,8 @@ interface RefundData {
   id: string;
   status: string;
   amount: number;
+  /** Tienda del reembolso: la política de token de Mercado Pago la necesita (SEC-P1-05). */
+  store_id: string;
   provider: "manual" | "fake" | "stripe" | "mercadopago";
   provider_payment_id: string | null;
   provider_refund_id: string | null;
@@ -61,7 +63,7 @@ async function loadRefund(db: Sql, refundId: string): Promise<RefundData | null>
 async function settle(
   deps: Providers & { db: Sql },
   refund: RefundData,
-  // Tienda del job (SEC-P1-05); la reconciliación no la conoce (null).
+  // Tienda del job (SEC-P1-05); si falta, la del propio reembolso (refund_for_execution).
   options: { allowCreate: boolean; storeId?: string | null },
 ): Promise<Outcome> {
   let status: Outcome;
@@ -81,7 +83,7 @@ async function settle(
     } else {
       try {
         const r = await gateway.refund({
-          account: credentials(refund.account, options.storeId ?? null),
+          account: credentials(refund.account, options.storeId ?? refund.store_id),
           providerPaymentId: refund.provider_payment_id,
           amount: Number(refund.amount),
           idempotencyKey: refund.id,
@@ -129,7 +131,11 @@ export async function reconcileRefunds(
         await deps.db`select system.flag_refund_stuck(${refund.id})`;
         continue;
       }
-      if ((await settle(deps, refund, { allowCreate: recreate })) !== "pending") settled += 1;
+      const outcome = await settle(deps, refund, {
+        allowCreate: recreate,
+        storeId: refund.store_id,
+      });
+      if (outcome !== "pending") settled += 1;
     } catch (error) {
       deps.log.warn("No se pudo reconciliar un reembolso", { refund_id: row.refund_id, error });
     }

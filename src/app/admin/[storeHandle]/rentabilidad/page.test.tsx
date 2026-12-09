@@ -8,6 +8,8 @@ import type { ProfitReportInput as ProfitReport } from "@/lib/profit/report";
 
 const mocks = vi.hoisted(() => ({
   report: null as unknown,
+  safety: null as unknown,
+  safetyFlag: false,
   permissions: new Set<string>(),
 }));
 
@@ -34,11 +36,22 @@ vi.mock("@/server/auth/store-context-page", () => ({
   }),
 }));
 vi.mock("@/server/supabase/server", () => ({ createSupabaseServerClient: async () => ({}) }));
-vi.mock("@/server/db/rpc", () => ({ callRpc: async () => mocks.report }));
-vi.mock("../_shared/panel-flags", () => ({ panelFlagEnabled: async () => true }));
+vi.mock("@/server/db/rpc", () => ({
+  callRpc: async (_: unknown, fn: string) => {
+    if (fn !== "safety_margin_report") return mocks.report;
+    if (mocks.safety instanceof Error) throw mocks.safety;
+    return mocks.safety;
+  },
+}));
+vi.mock("../_shared/panel-flags", () => ({
+  panelFlagEnabled: async (_: unknown, __: string, key: string) =>
+    key === "safety_margin" ? mocks.safetyFlag : true,
+}));
 vi.mock("./actions", () => ({
   saveProfitFee: async () => ({}),
   saveShippingCost: async () => ({}),
+  saveSafetyMargin: async () => ({}),
+  reactivateSafetyProduct: async () => ({}),
 }));
 
 import ProfitPage from "./page";
@@ -98,6 +111,8 @@ function orderRow(number: string): HTMLElement {
 
 beforeEach(() => {
   mocks.report = null;
+  mocks.safety = null;
+  mocks.safetyFlag = false;
 });
 afterEach(cleanup);
 
@@ -269,5 +284,80 @@ describe("Utilidad neta (MM-005)", () => {
     cleanup();
     await renderPage(net, READER);
     expect(screen.queryByRole("form", { name: "Comisión de tu medio de pago" })).toBeNull();
+  });
+});
+
+describe("Margen de seguridad (MM-006)", () => {
+  const safety = {
+    configured: true,
+    min_margin_bps: 2000,
+    auto_pause: true,
+    items: [
+      {
+        id: "pause-1",
+        product_id: "0191f3a0-0000-7000-8000-0000000000aa",
+        variant_id: "0191f3a0-0000-7000-8000-0000000000bb",
+        product_title: "Taza térmica",
+        product_status: "draft",
+        sku: "TZ-1",
+        reason: "cost_up",
+        action: "paused",
+        unit_cost: 8600,
+        price: 10000,
+        price_net: 10000,
+        margin_bps: 1400,
+        min_margin_bps: 2000,
+        paused_at: "2026-12-09T08:00:00Z",
+      },
+    ],
+    variants_without_cost: 2,
+  };
+  const ALL = [...EDITOR, "store.update", "products.publish"];
+
+  it("sin el interruptor no aparece la sección ni se consulta", async () => {
+    mocks.safety = new Error("no debería llamarse");
+    await renderPage(base, ALL);
+    expect(screen.queryByRole("heading", { name: "Margen de seguridad" })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Margen de seguridad" })).toBeNull();
+  });
+
+  it("con el interruptor: formulario, lista con costo, precio, margen y Reactivar", async () => {
+    mocks.safetyFlag = true;
+    mocks.safety = safety;
+    await renderPage(base, ALL);
+    expect(screen.getByRole("heading", { name: "Margen de seguridad" })).toBeTruthy();
+    expect(screen.getByRole("form", { name: "Margen de seguridad" })).toBeTruthy();
+    const row = screen.getByRole("row", { name: /Taza térmica/ });
+    expect(within(row).getByText(m(8600))).toBeTruthy();
+    expect(within(row).getByText(m(10000))).toBeTruthy();
+    expect(within(row).getByText("Subió el costo")).toBeTruthy();
+    expect(within(row).getByText("Pausado")).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Reactivar Taza térmica" })).toBeTruthy();
+    expect(screen.getByText(/2 variantes a la venta no tienen costo capturado/)).toBeTruthy();
+  });
+
+  it("sin products.publish no hay botón Reactivar; sin store.update no hay formulario", async () => {
+    mocks.safetyFlag = true;
+    mocks.safety = safety;
+    await renderPage(base, EDITOR);
+    expect(screen.getByRole("row", { name: /Taza térmica/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Reactivar/ })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Margen de seguridad" })).toBeNull();
+    expect(screen.getByText(/Margen mínimo: 20 %, con pausa automática/)).toBeTruthy();
+  });
+
+  it("vacío: dice que no hay productos bajo el mínimo", async () => {
+    mocks.safetyFlag = true;
+    mocks.safety = { ...safety, items: [], variants_without_cost: 0 };
+    await renderPage(base, ALL);
+    expect(screen.getByText(/Ninguno: todos los productos revisados/)).toBeTruthy();
+  });
+
+  it("si la lectura falla lo dice, sin lista vacía engañosa", async () => {
+    mocks.safetyFlag = true;
+    mocks.safety = new Error("timeout");
+    await renderPage(base, ALL);
+    expect(screen.getByRole("alert").textContent).toMatch(/No pudimos cargar el margen/);
+    expect(screen.queryByText(/Ninguno/)).toBeNull();
   });
 });

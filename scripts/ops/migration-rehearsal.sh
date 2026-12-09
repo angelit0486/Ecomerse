@@ -66,6 +66,10 @@ MANIFEST=(
   "20261127000100_platform_overview_set_based.sql c518e220726a6901e8e2b8b690d60b140475441deb0eefcc31b6035be352a99b"
   # MM-005: utilidad neta (comisión estimada y costo real del envío; dos tablas nuevas con RLS forzado).
   "20261209000100_profit_net.sql 650baada792812844957a1f5e9d5d06678a92d78b3eaf62146ca566df3c17f8c"
+  # MM-006: la reconciliación de Mercado Pago conoce la tienda (misma firma, sin tablas nuevas).
+  "20261210000100_reconcile_store_id.sql 4b11cca277142828b3c65e83b1c3ebd7c46d73e417e63b57990e8e768c0a7378"
+  # MM-006: margen de seguridad (dos tablas nuevas con RLS forzado; interruptor apagado).
+  "20261210000200_safety_margin.sql 25125570e221da01dc82d40669eb0507f259bc7c8f19b961e397ef725363fd53"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh
@@ -134,7 +138,7 @@ done
 
 echo "▸ 4. Verificación posterior (las mismas consultas del runbook, §5)"
 check() { [ "$(q -c "$2")" = "$3" ] && ok "$1" || fail "$1 (esperado $3, obtenido $(q -c "$2"))"; }
-check "versión final" "select public.app_schema_version()" "20261209000100"
+check "versión final" "select public.app_schema_version()" "20261210000200"
 check "1209-0100: store_profit_settings y order_shipping_costs con RLS forzado" "select bool_and(relrowsecurity and relforcerowsecurity) from pg_class where oid in ('public.store_profit_settings'::regclass, 'public.order_shipping_costs'::regclass)" "t"
 check "1117-0600 (transferencia): place_order aparta 24 horas con pago manual" "select prosrc ~ 'when v_provider = ''manual'' then 24 \* 60' from pg_proc where oid = 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)'::regprocedure" "t"
 check "1117-0600 (transferencia): place_order sigue solo para storefront_gateway" "select has_function_privilege('storefront_gateway', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('anon', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('authenticated', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute')" "t"

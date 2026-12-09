@@ -165,6 +165,8 @@ export async function reconcileMercadoPagoPayments(deps: {
         provider: string;
         mode: "test" | "live";
         public_config: Record<string, unknown>;
+        /** Desde 20261210000100; la política de token la necesita (SEC-P1-05). */
+        store_id?: string | null;
       };
     }[]
   >`
@@ -178,6 +180,7 @@ export async function reconcileMercadoPagoPayments(deps: {
         provider: "mercadopago",
         mode: row.account.mode,
         publicConfig: row.account.public_config,
+        storeId: row.account.store_id ?? null,
       });
       if (!n) continue; // Aún sin cobro: el comprador no ha pagado.
       await deps.db`select system.apply_mercadopago_payment(${row.payment_id}, ${deps.db.json(toRpc(n))})`;
