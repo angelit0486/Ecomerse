@@ -251,7 +251,7 @@ describe("comisión real del procesador (MM-008)", () => {
 
   it("MM-010: si Stripe rechaza la expansión de la comisión (4xx), el pago se aplica sin comisión", async () => {
     const rejecting = createStripeProvider({
-      secretKey: "sk_test_integration000",
+      secretKey: "sk_test_integration000", // gitleaks:allow (valor ficticio de prueba)
       webhookSecret: SECRET,
       apiBase: "https://stripe.test",
       fetchImpl: (async (url: string) => {
