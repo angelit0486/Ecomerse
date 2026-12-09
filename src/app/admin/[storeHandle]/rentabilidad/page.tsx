@@ -127,6 +127,8 @@ export default async function ProfitPage({
     }
   }
   const canReactivate = hasPermission(ctx, "products.publish");
+  // MM-009: la utilidad por canal vive en su propia página, solo con su interruptor.
+  const byChannel = await panelFlagEnabled(supabase, ctx.store.id, "profit_by_channel");
   // Sin costo completo, el aviso va arriba de las tarjetas y no en la lista gris del final.
   const notes = profitNotes(report, { includeMissingCost: coverage.state === "full" });
   const productsLink = canEditProducts ? (
@@ -143,6 +145,16 @@ export default async function ProfitPage({
           <p className="text-sm text-fg-muted">
             Pedidos pagados del {dayLabel(report.from)} al {dayLabel(report.to)}.
           </p>
+          {byChannel && (
+            <p className="text-sm">
+              <Link
+                href={`${base}/rentabilidad/canales${rangeKey === "30" ? "" : `?rango=${rangeKey}`}`}
+                className="font-medium underline"
+              >
+                Ver utilidad por canal
+              </Link>
+            </p>
+          )}
         </div>
         <nav aria-label="Periodo" className="flex gap-1 text-sm">
           {Object.entries(PROFIT_RANGES).map(([key, r]) => (

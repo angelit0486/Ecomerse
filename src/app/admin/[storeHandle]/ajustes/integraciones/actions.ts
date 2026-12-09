@@ -160,3 +160,37 @@ export async function retryWebhookDelivery(
   revalidatePath(path(storeHandle));
   return { ok: true, message: "Reintento en cola." };
 }
+
+/**
+ * MM-009: rota el secreto de firma de un destino. Se genera aquí, se cifra con
+ * el id del destino y se muestra UNA vez; la siguiente entrega ya firma con él.
+ */
+export async function rotateWebhookSecret(
+  storeHandle: string,
+  endpointId: string,
+  _: IntegrationState,
+): Promise<IntegrationState> {
+  const key = webhookSealKey();
+  if (!key)
+    return {
+      error:
+        "Los webhooks están desactivados: falta configurar PAYMENT_CREDENTIALS_KEY en la plataforma.",
+    };
+  const secret = generateWebhookSecret();
+  try {
+    const { supabase, storeId } = await storeClient(storeHandle);
+    await callRpc(supabase, "webhook_endpoint_rotate_secret", {
+      p_store_id: storeId,
+      p_endpoint_id: endpointId,
+      p_secret_ciphertext: sealWebhookSecret(key, secret, endpointId),
+    });
+  } catch (error) {
+    return { error: reportActionError("integrations.rotate", error).message };
+  }
+  revalidatePath(path(storeHandle));
+  return {
+    ok: true,
+    message: "Secreto rotado. Actualízalo en tu servidor: el anterior ya no firma las entregas.",
+    reveal: secret,
+  };
+}

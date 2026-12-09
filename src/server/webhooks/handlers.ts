@@ -45,7 +45,10 @@ export function createWebhookHandlers(deps: WebhookDeliveryDeps): Array<[string,
     const deliveryId = job.payload.delivery_id;
     if (typeof deliveryId !== "string") throw new PermanentJobError("payload sin delivery_id");
     if (!deps.keys) {
+      // Sin clave no se puede descifrar el secreto: no se reclama (no gasta
+      // intentos) y la base reprograma la entrega y su job en 15 minutos.
       log.warn("webhooks.disabled_missing_key", { missing: "PAYMENT_CREDENTIALS_KEY" });
+      await deps.db`select system.webhook_delivery_postpone(${deliveryId}::uuid)`;
       return;
     }
     const [row] = await deps.db<{ claimed: Claimed | null }[]>`
@@ -63,7 +66,14 @@ export function createWebhookHandlers(deps: WebhookDeliveryDeps): Array<[string,
     if (secret !== null) {
       const body = JSON.stringify(claimed.payload);
       const now = Math.floor((deps.now ?? Date.now)() / 1000);
-      result = await send(claimed.url, body, signedHeaders(secret, body, now));
+      result = await send(
+        claimed.url,
+        body,
+        signedHeaders(secret, body, now, {
+          eventId: claimed.event_id,
+          deliveryId: claimed.delivery_id,
+        }),
+      );
     }
     const final = result!;
     const [done] = await deps.db<{ status: string }[]>`

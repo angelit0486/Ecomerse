@@ -66,6 +66,17 @@ describe("firma", () => {
       }),
     ).toBe(false);
   });
+  it("vector fijo con los ids del evento y la entrega: misma firma", () => {
+    const h = signedHeaders("whsec_prueba", '{"a":1}', 1_700_000_000, {
+      eventId: "0191f3a0-0000-7000-8000-00000000e001",
+      deliveryId: "0191f3a0-0000-7000-8000-00000000d001",
+    });
+    expect(h["x-pruva-signature"]).toBe(
+      "sha256=0ca0bb9c916989fb6c1d1eb729a180da30cb078b7cbe551c8f8da0ec452ac9db",
+    );
+    expect(h["x-pruva-event-id"]).toBe("0191f3a0-0000-7000-8000-00000000e001");
+    expect(h["x-pruva-delivery-id"]).toBe("0191f3a0-0000-7000-8000-00000000d001");
+  });
 });
 
 describe("SSRF", () => {
@@ -228,7 +239,17 @@ describe("job webhook.deliver", () => {
     expect(h.sent).toHaveLength(0);
     expect(h.calls.some((c) => c.sql.includes("finish"))).toBe(false);
   });
-  it("sin PAYMENT_CREDENTIALS_KEY no reclama ni envía", async () => {
+  it("cabeceras del evento y de la entrega; la firma no cambia", async () => {
+    const h = harness({ ok: true, status: 200 });
+    await h.run();
+    const sent = h.sent[0]!;
+    expect(sent.headers["x-pruva-event-id"]).toBe("e1");
+    expect(sent.headers["x-pruva-delivery-id"]).toBe("d1");
+    expect(sent.headers["x-pruva-signature"]).toBe(
+      signedHeaders("whsec_prueba", sent.body, 1_700_000_000)["x-pruva-signature"],
+    );
+  });
+  it("sin PAYMENT_CREDENTIALS_KEY no reclama ni envía: reprograma en 15 min", async () => {
     const calls: string[] = [];
     const [, handler] = createWebhookHandlers({
       db: ((s: string[]) => (calls.push(s.join("?")), Promise.resolve([]))) as never,
@@ -246,7 +267,9 @@ describe("job webhook.deliver", () => {
       },
       { log: log as never, deadline: 0 },
     );
-    expect(calls).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("webhook_delivery_postpone");
+    expect(calls.some((c) => c.includes("claim"))).toBe(false);
     expect(log.warn).toHaveBeenCalledWith("webhooks.disabled_missing_key", {
       missing: "PAYMENT_CREDENTIALS_KEY",
     });

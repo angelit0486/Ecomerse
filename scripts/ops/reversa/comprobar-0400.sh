@@ -29,6 +29,8 @@ OLD_APP=a730989
 # Reversas de las migraciones posteriores a 0400, de la más nueva a la más vieja:
 # «versión de la base antes de correrla | archivo | versión en que la deja».
 NEWER=(
+  "20261213000200|scripts/ops/reversa/20261213000200_profit_by_channel.reversa.sql|20261213000100"
+  "20261213000100|scripts/ops/reversa/20261213000100_public_api_fixes.reversa.sql|20261212000200"
   "20261212000200|scripts/ops/reversa/20261212000200_real_payment_fees.reversa.sql|20261212000100"
   "20261212000100|scripts/ops/reversa/20261212000100_safety_margin_fixes.reversa.sql|20261211000200"
   "20261211000200|scripts/ops/reversa/20261211000200_public_api.reversa.sql|20261211000100"

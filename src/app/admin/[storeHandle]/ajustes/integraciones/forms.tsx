@@ -12,6 +12,7 @@ import {
   createWebhookEndpoint,
   retryWebhookDelivery,
   revokeApiKey,
+  rotateWebhookSecret,
   setWebhookEndpointActive,
   type IntegrationState,
 } from "./actions";
@@ -186,6 +187,55 @@ export function EndpointActiveButton({
     <form action={action} className="flex items-center gap-2">
       <Button type="submit" size="sm" variant="secondary" disabled={pending}>
         {active ? "Pausar" : "Activar"}
+      </Button>
+      <FormFeedback state={state} />
+    </form>
+  );
+}
+
+export function RotateSecretButton({
+  storeHandle,
+  endpointId,
+  url,
+}: {
+  storeHandle: string;
+  endpointId: string;
+  url: string;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [state, action, pending] = useSafeActionState<IntegrationState, FormData>(
+    rotateWebhookSecret.bind(null, storeHandle, endpointId),
+    {},
+  );
+  if (state.reveal)
+    return (
+      <div className="w-full space-y-2">
+        <FormFeedback state={state} />
+        <RevealOnce label="Secreto de firma nuevo (se muestra una sola vez)" value={state.reveal} />
+      </div>
+    );
+  if (!confirming)
+    return (
+      <Button type="button" size="sm" variant="secondary" onClick={() => setConfirming(true)}>
+        Rotar secreto
+      </Button>
+    );
+  return (
+    <form action={action} className="flex w-full flex-wrap items-center gap-2">
+      <span className="text-sm">
+        ¿Rotar el secreto de {url}? El anterior deja de firmar las entregas de inmediato.
+      </span>
+      <Button
+        type="submit"
+        size="sm"
+        variant="danger"
+        disabled={pending}
+        aria-label={`Confirmar rotar el secreto de ${url}`}
+      >
+        Sí, rotar
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+        Cancelar
       </Button>
       <FormFeedback state={state} />
     </form>

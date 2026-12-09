@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { DELIVERY_STATUS_LABELS, WEBHOOK_EVENT_OPTIONS } from "@/lib/integrations/validate";
+import {
+  DELIVERY_STATUS_LABELS,
+  WEBHOOK_EVENT_OPTIONS,
+  stuckPending,
+} from "@/lib/integrations/validate";
 import { hasPermission } from "@/server/auth/context";
 import { getStoreContextForPage } from "@/server/auth/store-context-page";
 import { SCOPE_LABELS, isApiScope } from "@/server/public-api/keys";
@@ -16,6 +20,7 @@ import {
   RetryDeliveryButton,
   RetryNotice,
   RevokeKeyButton,
+  RotateSecretButton,
 } from "./forms";
 
 export const metadata: Metadata = { title: "Integraciones" };
@@ -141,7 +146,8 @@ export default async function IntegrationsPage({ params }: Props) {
         <p className="text-sm text-fg-muted">
           Enviamos un POST firmado (cabeceras <code>X-Pruva-Signature</code> y{" "}
           <code>X-Pruva-Timestamp</code>) cuando un pedido se paga, se envía o se cancela. Si tu
-          servidor no responde 2xx, reintentamos con espera creciente hasta 6 veces.
+          servidor no responde 2xx, reintentamos con espera creciente hasta 6 veces. La entrega es
+          «al menos una vez»: deduplica por <code>X-Pruva-Event-Id</code>.
         </p>
         {(endpoints.data ?? []).length === 0 ? (
           <p className="text-sm">Todavía no tienes destinos.</p>
@@ -159,11 +165,20 @@ export default async function IntegrationsPage({ params }: Props) {
                     · {e.active ? "Activo" : "Pausado"}
                   </p>
                 </div>
-                <EndpointActiveButton
-                  storeHandle={storeHandle}
-                  endpointId={e.id as string}
-                  active={Boolean(e.active)}
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <EndpointActiveButton
+                    storeHandle={storeHandle}
+                    endpointId={e.id as string}
+                    active={Boolean(e.active)}
+                  />
+                  {webhooksReady ? (
+                    <RotateSecretButton
+                      storeHandle={storeHandle}
+                      endpointId={e.id as string}
+                      url={e.url as string}
+                    />
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>
@@ -217,7 +232,9 @@ export default async function IntegrationsPage({ params }: Props) {
                           "—"}
                       </td>
                       <td className="p-2">
-                        {d.status === "failed" || d.status === "dead" ? (
+                        {d.status === "failed" ||
+                        d.status === "dead" ||
+                        stuckPending(d.status as string, d.next_attempt_at as string) ? (
                           <RetryDeliveryButton
                             storeHandle={storeHandle}
                             deliveryId={d.id as string}

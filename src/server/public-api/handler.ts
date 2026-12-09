@@ -1,18 +1,27 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import type { Sql } from "@/server/db/role-clients";
 import { workerDb } from "@/server/db/role-clients";
+import { serverEnv } from "@/server/env";
 import { log } from "@/server/observability/logger";
 import { requestIdFrom } from "@/server/observability/request-id";
 
 import { authenticateApiKey } from "./auth";
-import { apiError, apiErrorCode } from "./errors";
+import { apiError, apiErrorCode, type ApiErrorCode } from "./errors";
 
 /**
- * Ruta de la API pública v1 (MM-007): autentica la llave, valida la consulta y
- * llama a la función `system.api_*`, que vuelve a exigir revocación, alcance,
- * interruptor y límite de uso con el id de la llave. La tienda sale de la
- * llave: ninguna ruta recibe `store_id`.
+ * Ruta de la API pública v1 (MM-007, límites de MM-009):
+ *   1. `system.api_auth_guard(ip)`: si esa IP ya acumuló 60 autenticaciones
+ *      fallidas en el minuto, 429 sin buscar ninguna llave.
+ *   2. Busca la llave y compara el hash en tiempo constante; si falla, suma un
+ *      fallo a la IP (`system.api_auth_fail`) y responde 401.
+ *   3. `system.api_key_take(llave, alcance)`: revocación, interruptor, alcance y
+ *      cuota de 120/min en su propia sentencia (queda confirmada aunque la
+ *      consulta de datos dé `not_found` o falle).
+ *   4. La función `system.api_*` revalida la llave y saca de ella la tienda:
+ *      ninguna ruta recibe `store_id`.
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -37,24 +46,56 @@ export function parsePage(url: URL): { cursor: string | null; limit: number } | 
 /** Parámetros inválidos: se responde 400 después de autenticar. */
 export class ApiBadRequest extends Error {}
 
+export type ApiScope = "orders:read" | "products:read" | "inventory:read";
+
 export interface ApiRouteDeps {
   db?: Sql;
+  /** Hash de la IP del cliente (pruebas); por defecto, el mismo que usa el pago. */
+  ipHash?: string;
 }
+
+/**
+ * Hash de la IP como en el pago (`clientIpHash`): sha256 de
+ * `ORDER_LINK_SECRET:ip`, nunca la IP en claro. Sin IP resoluble, "unknown"
+ * (y la base lo manda al cubo compartido si el hash no tuviera la forma).
+ */
+export function requestIpHash(headers: Headers, secret: string): string {
+  const ip =
+    (headers.get("x-forwarded-for") ?? "").split(",")[0]?.trim() ||
+    headers.get("x-real-ip") ||
+    "unknown";
+  return createHash("sha256").update(`${secret}:${ip}`).digest("hex");
+}
+
+const TAKE_RESULTS = new Set<ApiErrorCode>(["unauthorized", "forbidden", "rate_limited"]);
 
 export async function handleApiRequest(
   request: Request,
+  scope: ApiScope,
   run: (db: Sql, keyId: string) => Promise<unknown>,
   deps: ApiRouteDeps = {},
 ): Promise<Response> {
   const requestId = requestIdFrom(request.headers);
   try {
     const db = deps.db ?? workerDb();
+    const ipHash = deps.ipHash ?? requestIpHash(request.headers, serverEnv().ORDER_LINK_SECRET);
+    const [guard] = await db<{ ok: boolean }[]>`select system.api_auth_guard(${ipHash}) as ok`;
+    if (!guard?.ok) return apiError("rate_limited", requestId);
     const auth = await authenticateApiKey(request.headers.get("authorization"), async (prefix) => {
       const rows = await db<{ key_id: string; key_hash: string }[]>`
         select key_id, key_hash from system.api_key_lookup(${prefix})`;
       return rows[0] ?? null;
     });
-    if (!auth.ok) return apiError("unauthorized", requestId);
+    if (!auth.ok) {
+      await db`select system.api_auth_fail(${ipHash})`;
+      return apiError("unauthorized", requestId);
+    }
+    const [take] = await db<{ r: string }[]>`
+      select system.api_key_take(${auth.keyId}::uuid, ${scope}) as r`;
+    if (take?.r !== "ok") {
+      const code = take?.r as ApiErrorCode | undefined;
+      return apiError(code && TAKE_RESULTS.has(code) ? code : "internal", requestId);
+    }
     const data = await run(db, auth.keyId);
     return Response.json(
       { ok: true, ...(data as Record<string, unknown>) },
@@ -74,10 +115,17 @@ export async function handleApiRequest(
 }
 
 /** Lista paginada de `system.<fn>(key, cursor, limit)`. */
-export function listRoute(fn: "api_orders" | "api_products" | "api_inventory") {
+const LIST_SCOPE = {
+  api_orders: "orders:read",
+  api_products: "products:read",
+  api_inventory: "inventory:read",
+} as const satisfies Record<string, ApiScope>;
+
+export function listRoute(fn: keyof typeof LIST_SCOPE) {
   return (request: Request, deps?: ApiRouteDeps) =>
     handleApiRequest(
       request,
+      LIST_SCOPE[fn],
       async (db, keyId) => {
         const page = parsePage(new URL(request.url));
         if (!page) throw new ApiBadRequest();

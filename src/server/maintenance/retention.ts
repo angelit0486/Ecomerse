@@ -38,8 +38,15 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
       more = result.more;
       batches += 1;
     }
+    // MM-009: entregas de webhooks entregadas o muertas de más de 90 días (un lote de 1,000).
+    const [hooks] = await deps.db<{ n: number }[]>`select system.purge_webhook_deliveries() as n`;
     // Lo que quede lo toma la corrida de mañana (o la siguiente ejecución del día).
-    log.info("Retención de datos aplicada", { ...total, batches, pending: more });
+    log.info("Retención de datos aplicada", {
+      ...total,
+      webhook_deliveries: hooks?.n ?? 0,
+      batches,
+      pending: more,
+    });
   };
   return [["data.retention", run]];
 }

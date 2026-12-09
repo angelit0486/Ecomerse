@@ -164,4 +164,31 @@ describe("destinos", () => {
       { fn: "webhook_delivery_retry", args: { p_store_id: "s1", p_delivery_id: "d1" } },
     ]);
   });
+  it("rotar el secreto: nuevo, cifrado con el id del destino y mostrado una vez (MM-009)", async () => {
+    const ep = "0191f3a0-0000-7000-8000-0000000000e1";
+    const r = await actions.rotateWebhookSecret("tienda", ep, {});
+    expect(r.ok).toBe(true);
+    expect(r.reveal).toMatch(/^whsec_/);
+    const call = mocks.calls[0]!;
+    expect(call.fn).toBe("webhook_endpoint_rotate_secret");
+    expect(call.args.p_store_id).toBe("s1");
+    expect(call.args.p_endpoint_id).toBe(ep);
+    expect(JSON.stringify(call.args)).not.toContain(r.reveal!);
+    expect(open(mocks.key!, call.args.p_secret_ciphertext as string, ep)).toBe(r.reveal);
+    const again = await actions.rotateWebhookSecret("tienda", ep, {});
+    expect(again.reveal).not.toBe(r.reveal);
+  });
+  it("rotar sin PAYMENT_CREDENTIALS_KEY: no llama y lo dice por nombre", async () => {
+    mocks.key = null;
+    const r = await actions.rotateWebhookSecret("tienda", "w1", {});
+    expect(r.error).toContain("PAYMENT_CREDENTIALS_KEY");
+    expect(r.reveal).toBeUndefined();
+    expect(mocks.calls).toEqual([]);
+  });
+  it("rotar sin permiso: error de la base, sin secreto", async () => {
+    mocks.fail = new AppError("forbidden");
+    const r = await actions.rotateWebhookSecret("tienda", "w1", {});
+    expect(r.error).toBeTruthy();
+    expect(r.reveal).toBeUndefined();
+  });
 });
