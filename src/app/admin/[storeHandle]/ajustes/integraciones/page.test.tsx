@@ -95,7 +95,7 @@ describe("Integraciones", () => {
         {
           id: "k1",
           name: "ERP",
-          key_prefix: "pruva_0123456789ab",
+          key_prefix: "pruva_000000000000",
           scopes: ["orders:read"],
           created_at: "2026-12-01T10:00:00Z",
           last_used_at: null,
@@ -126,7 +126,7 @@ describe("Integraciones", () => {
       ],
     };
     const { container } = render(await IntegrationsPage({ params }));
-    expect(screen.getByText("pruva_0123456789ab_…")).toBeTruthy();
+    expect(screen.getByText("pruva_000000000000_…")).toBeTruthy();
     expect(container.textContent).toContain("Pedidos (lectura)");
     expect(container.textContent).toContain("Sin entregar (agotó intentos)");
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeTruthy();
