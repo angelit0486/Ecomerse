@@ -99,7 +99,7 @@ MANIFEST=(
   # MM-014: alertas de rentabilidad (neta negativa y caída frente al mes anterior).
   "20261218000200_profit_alerts.sql 5b7da9bb817f2c0a48a6ea0a915df4e5f90364c2edb71cdd0c9f0dfe638ff389"
   # MM-015: reencolar al encender la API, cola en el panel, utilidad neta en Inicio y productos con pérdida.
-  "20261219000100_profit_dashboard.sql d70838dd1c765e50c3fbb6cb76b7d74d1d5fac587372a411e423479ac427a6bb"
+  "20261219000100_profit_dashboard.sql a8a220fd9b0a21d214215b6acb4da17b540c9a48ff7ec7f65b7363cd7b62dd5c"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh

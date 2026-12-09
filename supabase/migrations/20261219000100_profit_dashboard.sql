@@ -219,7 +219,13 @@ begin
                     'margin_bps', a.margin_bps) order by a.profit, a.product_id)
                   from (select * from at_risk order by profit, product_id limit c_limit) a), '[]'::jsonb),
     'products_at_risk', (select count(*)::integer from at_risk),
-    'products_without_cost', (select count(*)::integer from per_product where cost is null))
+    'products_without_cost', (select count(*)::integer from per_product where cost is null),
+    -- Los que no tienen costo, para enlazar a su ficha (más vendidos primero).
+    'without_cost', coalesce((select jsonb_agg(jsonb_build_object(
+                    'product_id', w.product_id, 'title', w.title, 'units', w.units)
+                    order by w.units desc, w.product_id)
+                  from (select * from per_product where cost is null
+                         order by units desc, product_id limit c_limit) w), '[]'::jsonb))
     into v_out;
   return v_out;
 end

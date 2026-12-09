@@ -10,7 +10,7 @@
 -- =============================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(27);
+select plan(28);
 
 create function pg_temp.err(p_sql text) returns text language plpgsql as $$
 declare v_msg text; v_detail text;
@@ -188,9 +188,14 @@ select is(public.profit_products_at_risk(tests.fx('store_a'), null, null) -> 'pr
             jsonb_build_object('product_id', (select product_id from public.product_variants where id = tests.fx('v_justo')),
                                'title', 'Justo', 'units', 1, 'revenue', 10000, 'cost', 9500, 'profit', 500, 'margin_bps', 500)),
           'pérdida primero, luego margen bajo; el sano no aparece');
-select is(public.profit_products_at_risk(tests.fx('store_a'), null, null) - 'products' - 'from' - 'to' - 'timezone',
+select is(public.profit_products_at_risk(tests.fx('store_a'), null, null) - 'products' - 'without_cost' - 'from' - 'to' - 'timezone',
           '{"low_margin_bps": 1000, "products_at_risk": 2, "products_without_cost": 1}'::jsonb,
           'el producto sin costo se cuenta aparte');
+select is(public.profit_products_at_risk(tests.fx('store_a'), null, null) -> 'without_cost',
+          jsonb_build_array(jsonb_build_object(
+            'product_id', (select product_id from public.product_variants where id = tests.fx('v_sincosto')),
+            'title', 'Sincosto', 'units', 1)),
+          'el producto sin costo se lista para enlazar a su ficha');
 select tests.logout();
 
 -- Sin permiso de costos.
