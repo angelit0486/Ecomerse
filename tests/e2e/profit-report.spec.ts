@@ -122,7 +122,7 @@ test("rentabilidad: apagada no aparece; utilidad con el costo del día de la ven
   await expect(page.getByRole("heading", { name: "Rentabilidad", level: 1 })).toBeVisible();
   // 2 tazas a $100 = $200 de venta (el envío de $99 no cuenta); costo 2 × $40.
   const card = (label: string) =>
-    page.locator("dl").first().locator("div").filter({ hasText: label }).locator("dd");
+    page.locator("dl").first().locator("div").filter({ hasText: label }).locator("dd").first();
   await expect(card("Utilidad")).toHaveText("$120.00");
   await expect(card("Margen")).toHaveText("60.0 %");
   await expect(card("Venta de productos")).toHaveText("$200.00");
