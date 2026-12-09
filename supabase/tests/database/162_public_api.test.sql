@@ -144,9 +144,12 @@ select is(pg_temp.err(format('select system.api_products(%L, null, 10)', tests.f
 select is(pg_temp.err(format('select system.api_inventory(%L, null, 10)', tests.fx('key_a_prod'))), 'ok',
           'inventory con su alcance');
 
--- Límite de uso: 120 por minuto por llave.
-select is(pg_temp.err(format('select system.api_inventory(%L, null, 1) from generate_series(1, 130)', tests.fx('key_a_prod'))),
-          'rate_limited', 'pasado el límite: rate_limited');
+-- Límite de uso: 120 por minuto por llave. Desde MM-009 lo consume
+-- system.api_key_take en su propia sentencia, antes de los datos.
+select is((select count(*) filter (where r = 'rate_limited')::integer
+             from (select system.api_key_take(tests.fx('key_a_prod'), 'inventory:read') as r
+                     from generate_series(1, 130)) x),
+          10, 'pasado el límite: rate_limited');
 
 -- Revocación.
 select tests.login('owner');
@@ -233,7 +236,7 @@ select is(system.webhook_delivery_finish(tests.fx('d1'), true, 204, null), 'deli
 select is(pg_temp.err(format('update public.store_api_keys set store_id = %L where id = %L',
                              tests.fx('store_b'), tests.fx('key_a_prod'))),
           'tenant_immutable/store_id es inmutable en public.store_api_keys', 'una llave no cambia de tienda');
-select is(public.app_schema_version(), '20261212000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261213000200', 'versión del esquema');
 
 select * from finish();
 rollback;

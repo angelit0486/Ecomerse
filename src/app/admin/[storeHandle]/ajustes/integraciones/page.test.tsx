@@ -49,6 +49,7 @@ vi.mock("./actions", () => ({
   createWebhookEndpoint: async () => ({}),
   setWebhookEndpointActive: async () => ({}),
   retryWebhookDelivery: async () => ({}),
+  rotateWebhookSecret: async () => ({}),
 }));
 
 import IntegrationsPage from "./page";
@@ -131,5 +132,56 @@ describe("Integraciones", () => {
     expect(container.textContent).toContain("Sin entregar (agotó intentos)");
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Revocar" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rotar secreto" })).toBeTruthy();
+    expect(container.textContent).toContain("X-Pruva-Event-Id");
+  });
+
+  it("una pendiente atascada más de 15 minutos se puede reintentar; una reciente no (MM-009)", async () => {
+    const row = (id: string, next: string) => ({
+      id,
+      endpoint_id: "w1",
+      event_type: "order.paid",
+      status: "pending",
+      attempts: 0,
+      next_attempt_at: next,
+      response_status: null,
+      last_error: null,
+      created_at: "2026-12-01T10:00:00Z",
+    });
+    mocks.tables = {
+      webhook_endpoints: [
+        {
+          id: "w1",
+          url: "https://erp.ejemplo.com/h",
+          events: ["order.paid"],
+          active: true,
+          created_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+      webhook_deliveries: [row("d-vieja", "2020-01-01T00:00:00Z")],
+    };
+    render(await IntegrationsPage({ params }));
+    expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(1);
+    mocks.tables.webhook_deliveries = [row("d-nueva", new Date(Date.now() + 60_000).toISOString())];
+    cleanup();
+    render(await IntegrationsPage({ params }));
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+  });
+
+  it("sin PAYMENT_CREDENTIALS_KEY no se ofrece rotar el secreto", async () => {
+    mocks.sealKey = false;
+    mocks.tables = {
+      webhook_endpoints: [
+        {
+          id: "w1",
+          url: "https://erp.ejemplo.com/h",
+          events: ["order.paid"],
+          active: true,
+          created_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+    };
+    render(await IntegrationsPage({ params }));
+    expect(screen.queryByRole("button", { name: "Rotar secreto" })).toBeNull();
   });
 });

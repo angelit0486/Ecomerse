@@ -95,7 +95,26 @@ test("llave una vez, /api/v1, revocación; destino y entrega simulada con reinte
     await page.getByLabel("Dirección (https)").fill("https://erp.ejemplo.com/pruva");
     await page.getByRole("button", { name: "Crear destino" }).click();
     await expect(page.getByTestId("reveal-once")).toContainText("whsec_");
+    const first = (await page.getByTestId("reveal-once").textContent())!.trim();
+
+    // MM-009: rotar el secreto, con confirmación; el nuevo se ve una sola vez.
+    await page.reload();
+    await page.getByRole("button", { name: "Rotar secreto" }).click();
+    await page
+      .getByRole("button", { name: "Confirmar rotar el secreto de https://erp.ejemplo.com/pruva" })
+      .click();
+    const rotated = page.getByTestId("reveal-once");
+    await expect(rotated).toContainText("whsec_");
+    expect((await rotated.textContent())!.trim()).not.toBe(first);
+    await page.reload();
+    await expect(page.getByTestId("reveal-once")).toHaveCount(0);
+    const [audit] = await admin<{ n: number }[]>`
+      select count(*)::int as n from audit.audit_logs
+       where store_id = ${tenant.storeId} and action = 'webhook_endpoint.secret_rotated'`;
+    expect(audit!.n).toBe(1);
   } else {
+    // Sin la clave tampoco se puede rotar.
+    await expect(page.getByRole("button", { name: "Rotar secreto" })).toHaveCount(0);
     await expect(
       page.getByRole("status").filter({ hasText: "PAYMENT_CREDENTIALS_KEY" }),
     ).toBeVisible();

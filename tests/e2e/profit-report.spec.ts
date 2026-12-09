@@ -210,6 +210,35 @@ test("rentabilidad: apagada no aparece; utilidad con el costo del día de la ven
   await expect(netCard("Comisiones (estimadas)")).toHaveText("$14.76");
   await expect(netCard("Utilidad neta")).toHaveText("$119.24");
   await expect(neta).not.toContainText("comisión real");
+
+  // ---- Utilidad por canal (MM-009): apagada no hay enlace ni página.
+  await expect(page.getByRole("link", { name: "Ver utilidad por canal" })).toHaveCount(0);
+  expect((await page.goto(`${base}/rentabilidad/canales`))?.status()).toBe(404);
+  const channelToggle = async (on: boolean) => {
+    const name = "Utilidad por canal";
+    await page.goto(`${base}/ajustes/funciones`);
+    await page
+      .getByRole("form", { name })
+      .getByRole("button", { name: `${on ? "Encender" : "Apagar"} ${name.toLowerCase()}` })
+      .click();
+    await expect(
+      page.getByRole("status").filter({ hasText: `${name}: ${on ? "encendida" : "apagada"}.` }),
+    ).toBeVisible();
+  };
+  await channelToggle(true);
+  await page.goto(`${base}/rentabilidad`);
+  await page.getByRole("link", { name: "Ver utilidad por canal" }).click();
+  await expect(page.getByRole("heading", { name: "Utilidad por canal", level: 1 })).toBeVisible();
+  // El mismo pedido, con la misma cuenta que la utilidad neta: $119.24.
+  const online = page.getByRole("row").filter({ hasText: "Tienda en línea" });
+  await expect(online).toContainText("$200.00");
+  await expect(online).toContainText("$14.76");
+  await expect(online).toContainText("$119.24");
+  await expect(page.getByRole("row").filter({ hasText: "Total" })).toContainText("$119.24");
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await expectNoSeriousA11yViolations(page);
+  await channelToggle(false);
+  expect((await page.goto(`${base}/rentabilidad/canales`))?.status()).toBe(404);
 });
 
 test("otra tienda no ve la rentabilidad ni el costo de envío de esta", async ({ page }) => {
@@ -220,6 +249,7 @@ test("otra tienda no ve la rentabilidad ni el costo de envío de esta", async ({
   const base = `/admin/${tenant.handle}`;
   expect((await page.goto(`${base}/rentabilidad`))?.status()).toBe(404);
   expect((await page.goto(`${base}/pedidos/${orderId}`))?.status()).toBe(404);
+  expect((await page.goto(`${base}/rentabilidad/canales`))?.status()).toBe(404);
   // Ni por la API: la RPC exige pertenecer a la tienda.
   const err = await admin
     .begin(async (sql) => {

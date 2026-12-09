@@ -83,6 +83,12 @@ export const STORE_FEATURES: Record<string, StoreFeatureCopy> = {
       "La utilidad neta usa la comisión que Mercado Pago o Stripe dicen haber cobrado en cada pago, en vez de la estimada. Solo cubre los pagos que lleguen desde que la enciendes; los anteriores siguen con la estimada. Necesita «Rentabilidad» encendida.",
     where: "Este panel, en «Vender» → Rentabilidad",
   },
+  profit_by_channel: {
+    title: "Utilidad por canal",
+    description:
+      "Compara cuánto te deja cada canal de venta (tienda en línea, pedidos capturados en el panel, integraciones) con la misma cuenta que la utilidad neta. Necesita «Rentabilidad» encendida.",
+    where: "Este panel, en «Vender» → Rentabilidad → Por canal",
+  },
   public_api: {
     title: "API e integraciones",
     description:

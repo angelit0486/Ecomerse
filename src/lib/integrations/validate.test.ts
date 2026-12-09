@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validateEndpointForm, validateKeyForm } from "./validate";
+import { stuckPending, validateEndpointForm, validateKeyForm } from "./validate";
 
 describe("llave", () => {
   it("nombre y alcances válidos, sin repetidos", () => {
@@ -43,5 +43,17 @@ describe("destino", () => {
     expect(validateEndpointForm("https://e.com/h", ["order.created"])).toMatchObject({
       field: "events",
     });
+  });
+});
+
+describe("stuckPending (MM-009)", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  it("pendiente vencida hace más de 15 minutos", () => {
+    expect(stuckPending("pending", "2026-12-09T11:44:00Z", now)).toBe(true);
+  });
+  it("pendiente reciente, o en otro estado: no", () => {
+    expect(stuckPending("pending", "2026-12-09T11:50:00Z", now)).toBe(false);
+    expect(stuckPending("failed", "2026-12-09T10:00:00Z", now)).toBe(false);
+    expect(stuckPending("pending", null, now)).toBe(false);
   });
 });

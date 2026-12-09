@@ -97,3 +97,17 @@ export function validateEndpointForm(
     return { ok: false, field: "events", message: "Elige al menos un evento." };
   return { ok: true, value: { url: url.toString(), events: unique } };
 }
+
+/**
+ * Entrega pendiente atascada (MM-009): lleva más de 15 minutos vencida, por
+ * ejemplo porque faltaba la clave de cifrado. El panel deja reintentarla a mano
+ * (la base acepta el mismo criterio en `webhook_delivery_retry`).
+ */
+export function stuckPending(
+  status: string,
+  nextAttemptAt: string | null,
+  now: number = Date.now(),
+): boolean {
+  if (status !== "pending" || !nextAttemptAt) return false;
+  return new Date(nextAttemptAt).getTime() < now - 15 * 60_000;
+}

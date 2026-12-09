@@ -30,12 +30,19 @@ function result(over: Partial<RetentionResult> = {}): RetentionResult {
 /** Base falsa: cada llamada a system.purge_retention devuelve el siguiente lote. */
 function fakeDb(batches: RetentionResult[]) {
   const queries: string[] = [];
+  const hooks: string[] = [];
   const db = ((strings: TemplateStringsArray) => {
-    queries.push(strings.join("?"));
+    const sql = strings.join("?");
+    // MM-009: la purga de entregas de webhooks va aparte, una vez por corrida.
+    if (sql.includes("purge_webhook_deliveries")) {
+      hooks.push(sql);
+      return Promise.resolve([{ n: 7 }]);
+    }
+    queries.push(sql);
     const r = batches[queries.length - 1] ?? result();
     return Promise.resolve([{ r }]);
   }) as unknown as Sql;
-  return { db, queries };
+  return { db, queries, hooks };
 }
 
 async function run(db: Sql, deadline = Date.now() + 60_000) {
@@ -54,6 +61,14 @@ describe("data.retention (ADR-060)", () => {
     expect(log).toContain('"jobs":4');
     expect(log).toContain('"carts":2');
     expect(log).toContain('"pending":false');
+  });
+
+  it("purga una vez las entregas de webhooks viejas y registra cuántas (MM-009)", async () => {
+    const { db, hooks } = fakeDb([result({ more: true }), result()]);
+    const log = await run(db);
+    expect(hooks).toHaveLength(1);
+    expect(hooks[0]).toContain("system.purge_webhook_deliveries()");
+    expect(log).toContain('"webhook_deliveries":7');
   });
 
   it("repite mientras quede trabajo y suma los lotes", async () => {

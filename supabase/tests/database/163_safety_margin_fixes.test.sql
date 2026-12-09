@@ -165,7 +165,7 @@ update public.store_safety_margin_settings set auto_pause = true where store_id 
 select is((select count(*)::int from system.safety_margin_scan(500) where store_id = tests.fx('store_a')), 0,
           'y el escaneo no escala ni pausa nada en A');
 
-select is(public.app_schema_version(), '20261212000200', 'versión de la base');
+select is(public.app_schema_version(), '20261213000200', 'versión de la base');
 
 select * from finish();
 rollback;

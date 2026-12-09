@@ -34,12 +34,24 @@ export type WebhookSendResult =
   /** `blocked`: la dirección no está permitida; reintentar no sirve. */
   | { ok: false; status: number | null; error: string; blocked: boolean };
 
-export function signedHeaders(secret: string, body: string, nowSeconds: number) {
+/**
+ * Cabeceras de una entrega. La firma cubre `timestamp.cuerpo` (no cambia con
+ * MM-009). `X-Pruva-Event-Id` es el id del evento, el mismo en cada reintento:
+ * la entrega es «al menos una vez» y el receptor deduplica por él.
+ * `X-Pruva-Delivery-Id` identifica la entrega a ese destino.
+ */
+export function signedHeaders(
+  secret: string,
+  body: string,
+  nowSeconds: number,
+  ids?: { eventId: string; deliveryId: string },
+) {
   return {
     "content-type": "application/json",
     "user-agent": "PRUVA-Webhooks/1.0",
     "x-pruva-timestamp": String(nowSeconds),
     "x-pruva-signature": `sha256=${signPayload(secret, nowSeconds, body)}`,
+    ...(ids ? { "x-pruva-event-id": ids.eventId, "x-pruva-delivery-id": ids.deliveryId } : {}),
   };
 }
 

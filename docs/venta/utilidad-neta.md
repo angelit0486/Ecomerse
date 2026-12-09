@@ -37,6 +37,16 @@ Con el interruptor **«Comisión real del procesador»** (`real_payment_fees`, a
 
 **El costo del envío sigue siendo manual:** todavía no se lee de ninguna paquetería.
 
+## Por canal (MM-009)
+
+Con el interruptor **«Utilidad por canal»** (`profit_by_channel`, apagado por defecto; necesita Rentabilidad), _Rentabilidad → Ver utilidad por canal_ muestra qué canal te deja dinero de verdad, con la misma cuenta que la utilidad neta.
+
+- **Canales de hoy:** «Tienda en línea» (`storefront`), «Capturado en el panel» (`admin`) e «Integración» (`api`). El canal sale del pedido tal como se guardó: cuando CX entregue el **mostrador**, aparecerá solo, con su nombre sin traducir hasta que se le dé etiqueta. No hace falta migrar nada.
+- **Columnas:** pedidos, ingresos, utilidad, comisiones, envío (costo real menos lo cobrado sin impuesto) y utilidad neta, más el total.
+- **Qué pedidos cuentan:** pedidos e ingresos cuentan todo lo pagado y no cancelado del canal. Utilidad, comisiones, envío y utilidad neta solo suman los pedidos con todos sus costos capturados (los mismos que la utilidad neta del reporte), así que en cada renglón `utilidad − comisiones − envío = utilidad neta`.
+- **Qué queda fuera:** los pedidos sin costo de envío capturado o con productos sin costo. El panel lo dice: «Solo suma pedidos con todos sus costos capturados: N pedidos quedan fuera».
+- **Cuadra con el reporte:** la suma de los canales es el total, y el total es la utilidad neta del reporte, con la comisión real donde existe (pruebas en `166_profit_by_channel.test.sql`).
+
 ## Nunca se inventan datos
 
 - Un pedido con envío y **sin** costo de envío capturado **no entra** en la utilidad neta. Se cuenta aparte y el panel avisa: «Faltan N pedidos sin costo de envío».
@@ -49,4 +59,4 @@ Con el interruptor **«Comisión real del procesador»** (`real_payment_fees`, a
 - **Cambiar la comisión o capturar el costo de envío:** además, permiso de ajustes de la tienda (`store.update`).
 - Ninguna tienda ve ni cambia los datos de otra (RLS forzado; pruebas en `supabase/tests/database/159_profit_net.test.sql`).
 
-Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` y `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`).
+Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`) y `20261213000200_profit_by_channel.sql`.

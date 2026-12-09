@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   safety: null as unknown,
   safetyFlag: false,
   realFeesFlag: false,
+  channelFlag: false,
   permissions: new Set<string>(),
 }));
 
@@ -50,7 +51,9 @@ vi.mock("../_shared/panel-flags", () => ({
       ? mocks.safetyFlag
       : key === "real_payment_fees"
         ? mocks.realFeesFlag
-        : true,
+        : key === "profit_by_channel"
+          ? mocks.channelFlag
+          : true,
 }));
 vi.mock("./actions", () => ({
   saveProfitFee: async () => ({}),
@@ -119,6 +122,7 @@ beforeEach(() => {
   mocks.safety = null;
   mocks.safetyFlag = false;
   mocks.realFeesFlag = false;
+  mocks.channelFlag = false;
 });
 afterEach(cleanup);
 
@@ -463,5 +467,20 @@ describe("Margen de seguridad (MM-006)", () => {
     await renderPage(base, ALL);
     expect(screen.getByRole("alert").textContent).toMatch(/No pudimos cargar el margen/);
     expect(screen.queryByText(/Ninguno/)).toBeNull();
+  });
+});
+
+describe("Enlace a utilidad por canal (MM-009)", () => {
+  it("sin el interruptor no aparece", async () => {
+    await renderPage(base);
+    expect(screen.queryByRole("link", { name: "Ver utilidad por canal" })).toBeNull();
+  });
+
+  it("con el interruptor lleva a la página de canales", async () => {
+    mocks.channelFlag = true;
+    await renderPage(base);
+    expect(screen.getByRole("link", { name: "Ver utilidad por canal" }).getAttribute("href")).toBe(
+      "/admin/tienda/rentabilidad/canales",
+    );
   });
 });
