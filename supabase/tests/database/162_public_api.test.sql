@@ -233,7 +233,7 @@ select is(system.webhook_delivery_finish(tests.fx('d1'), true, 204, null), 'deli
 select is(pg_temp.err(format('update public.store_api_keys set store_id = %L where id = %L',
                              tests.fx('store_b'), tests.fx('key_a_prod'))),
           'tenant_immutable/store_id es inmutable en public.store_api_keys', 'una llave no cambia de tienda');
-select is(public.app_schema_version(), '20261211000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261212000200', 'versión del esquema');
 
 select * from finish();
 rollback;

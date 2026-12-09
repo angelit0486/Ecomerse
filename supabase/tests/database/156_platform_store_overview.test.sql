@@ -132,7 +132,7 @@ select tests.logout();
 select ok(pg_get_function_result('public.platform_store_overview(text,integer)'::regprocedure)
             !~* '(customer|phone|address|buyer)',
           'el resultado no expone datos de compradores');
-select is(public.app_schema_version(), '20261211000200', 'versión de la base');
+select is(public.app_schema_version(), '20261212000200', 'versión de la base');
 
 select * from finish();
 rollback;
