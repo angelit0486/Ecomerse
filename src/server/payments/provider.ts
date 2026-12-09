@@ -42,6 +42,11 @@ export interface PaymentAccountCredentials {
   provider: PaymentProviderKey;
   mode: "test" | "live";
   publicConfig: Record<string, unknown>;
+  /**
+   * Tienda dueña de la cuenta (SEC-P1-05, MM-004): decide si una cuenta sin llaves
+   * propias puede usar el token de la plataforma. `null`/ausente = desconocida.
+   */
+  storeId?: string | null;
 }
 
 export interface CheckoutLine {

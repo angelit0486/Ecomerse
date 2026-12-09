@@ -38,12 +38,16 @@ const RECREATE_LIMIT_HOURS = 23;
 
 type Outcome = "succeeded" | "failed" | "pending";
 
-function credentials(account: RefundData["account"]): PaymentAccountCredentials {
+function credentials(
+  account: RefundData["account"],
+  storeId: string | null = null,
+): PaymentAccountCredentials {
   return {
     id: account.id,
     provider: account.provider,
     mode: account.mode,
     publicConfig: account.public_config,
+    storeId,
   };
 }
 
@@ -57,7 +61,8 @@ async function loadRefund(db: Sql, refundId: string): Promise<RefundData | null>
 async function settle(
   deps: Providers & { db: Sql },
   refund: RefundData,
-  options: { allowCreate: boolean },
+  // Tienda del job (SEC-P1-05); la reconciliación no la conoce (null).
+  options: { allowCreate: boolean; storeId?: string | null },
 ): Promise<Outcome> {
   let status: Outcome;
   let reference: string | null = null;
@@ -76,7 +81,7 @@ async function settle(
     } else {
       try {
         const r = await gateway.refund({
-          account: credentials(refund.account),
+          account: credentials(refund.account, options.storeId ?? null),
           providerPaymentId: refund.provider_payment_id,
           amount: Number(refund.amount),
           idempotencyKey: refund.id,
@@ -139,7 +144,7 @@ export function createRefundHandlers(deps: Providers & { db: Sql }): Array<[stri
       throw new PermanentJobError("payload.refund_id inválido");
     const refund = await loadRefund(deps.db, refundId);
     if (!refund || refund.status !== "pending") return;
-    const status = await settle(deps, refund, { allowCreate: true });
+    const status = await settle(deps, refund, { allowCreate: true, storeId: job.storeId });
     if (status === "pending") throw new Error("refund_pending"); // reintento: consulta por re_…
     log.info("Reembolso aplicado", { refund_id: refund.id, status });
   };

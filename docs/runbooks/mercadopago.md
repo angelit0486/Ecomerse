@@ -48,6 +48,18 @@ Las tres van juntas y necesitan las dos de arriba (el webhook sigue siendo el de
 
 Las llaves de los comercios duran 180 días y se renuevan solas. Nunca se muestran en el panel ni se guardan sin cifrar.
 
+### Tiendas que pueden cobrar con tu cuenta (MM-004, SEC-P1-05)
+
+Una tienda **sin** llaves propias cobraría con `MERCADOPAGO_ACCESS_TOKEN`: el dinero llegaría a **tu** cuenta, no a la del comercio. Para cerrarlo:
+
+| Variable                         | Valor                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| `MERCADOPAGO_PLATFORM_STORE_IDS` | Ids (uuid) de **tus** tiendas, separados por coma. Opcional, pero recomendado. |
+
+- **Definida:** solo esas tiendas pueden cobrar con tu cuenta sin llaves propias. Cualquier otra ve el aviso de error de pago y tiene que conectar su cuenta (paso 4). No se llama a Mercado Pago.
+- **Sin definir:** todo sigue como antes, pero cada vez que una tienda cobra con tu cuenta queda en el registro `payments.platform_token_fallback` con su `store_id` (una vez por tienda e instancia). **Consola → Salud → Preparación de cobros** muestra esta advertencia.
+- **Límite conocido:** la reconciliación automática de pagos y de reembolsos no trae la tienda (hacerlo requiere cambiar la base). Con la variable definida, esas re-consultas no usan tu cuenta para tiendas sin llaves propias; el webhook y el job de reembolso sí traen la tienda y funcionan normal para las tiendas listadas.
+
 ## Prueba de punta a punta (pendiente)
 
 1. Comprar en la tienda de la vista previa y elegir Mercado Pago.

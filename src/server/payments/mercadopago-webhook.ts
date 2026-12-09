@@ -125,6 +125,7 @@ export async function handleMercadoPagoWebhook(deps: {
       provider: "mercadopago",
       mode: account.mode === "live" ? "live" : "test",
       publicConfig: { mp_user_id: verified.account },
+      storeId: account.store_id,
     });
     const reference = UUID_RE.test(payment.externalReference) ? payment.externalReference : null;
     const [found] = await db<{ p: { id: string } | null }[]>`

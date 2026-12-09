@@ -2,8 +2,12 @@ import Link from "next/link";
 
 import { requirePlatformRole } from "@/server/auth/platform";
 import { callRpc } from "@/server/db/rpc";
+import { serverEnv } from "@/server/env";
+import { paymentsReadiness } from "@/server/payments/readiness";
 import { createSupabaseServerClient } from "@/server/supabase/server";
 import { describeIssue, healthSchema, type Health } from "@/lib/platform/health";
+
+import { PaymentsReadinessPanel } from "./payments-readiness";
 
 export const metadata = { title: "Salud" };
 // Siempre al momento: es lo primero que se abre cuando llega un aviso.
@@ -131,6 +135,9 @@ export default async function HealthPage() {
           </section>
         ))}
       </div>
+
+      {/* Solo nombres de variables, nunca valores (MM-004). */}
+      <PaymentsReadinessPanel readiness={paymentsReadiness(serverEnv())} />
 
       {deadTypes.length > 0 ? (
         <p className="text-sm text-fg-muted">

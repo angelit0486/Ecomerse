@@ -148,7 +148,7 @@ export async function handleStripeWebhook(deps: {
       return { status: 200, body: { received: true, outcome: "unknown_payment" } };
     }
     const normalized: NormalizedPayment = await provider.fetchSession(
-      credentials(payment.account),
+      { ...credentials(payment.account), storeId: payment.store_id },
       verified.checkoutId,
     );
     const [applied] = await db<{ r: { outcome: string } }[]>`

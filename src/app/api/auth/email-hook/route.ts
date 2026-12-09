@@ -12,13 +12,23 @@ export const dynamic = "force-dynamic";
 /** Vigencia de los códigos (Auth: MAILER_OTP_EXP = 600 s). Solo se muestra en el email. */
 const OTP_MINUTES = 10;
 
+/** Ya se avisó en esta instancia que falta el secreto (un aviso, no uno por llamada). */
+let warnedMissingSecret = false;
+
 /**
  * Send Email Hook de Supabase Auth (F7-T04b, D-F7-07). Sin secreto configurado
- * el endpoint no existe y Auth usa su propio SMTP.
+ * el endpoint no existe y Auth usa su propio SMTP. SEC-P2-01 (MM-004): ese 404 ya
+ * no pasa en silencio; se registra una vez por instancia, sin valores.
  */
 export async function POST(request: Request): Promise<Response> {
   const secret = serverEnv().SEND_EMAIL_HOOK_SECRET;
-  if (!secret) return new Response(null, { status: 404 });
+  if (!secret) {
+    if (!warnedMissingSecret) {
+      warnedMissingSecret = true;
+      log.warn("auth.email_hook_not_configured", { missing: ["SEND_EMAIL_HOOK_SECRET"] });
+    }
+    return new Response(null, { status: 404 });
+  }
   // Tope real de bytes al leer, no solo por content-length (SEC-07).
   const rawBody = await readBodyLimited(request, 65_536);
   if (rawBody === null) {

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { StripeApi } from "@/server/payments/stripe";
 
 import {
+  billingConfigFrom,
   changeSubscriptionPlan,
   checkoutInputSchema,
   createSubscriptionCheckout,
@@ -264,5 +265,42 @@ describe("Cambio de plan con prorrateo", () => {
       }),
     ).rejects.toThrow();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("billingConfigFrom: modo de la clave (MM-004, igual que stripeProvider)", () => {
+  const base = {
+    STRIPE_BILLING_WEBHOOK_SECRET: SECRET,
+    STRIPE_API_BASE: undefined,
+    STRIPE_BILLING_TAX_RATE_ID: undefined,
+  };
+  const LIVE = "sk_live_0000000000example";
+  const TEST = "sk_test_0000000000example";
+
+  it.each([
+    ["production", LIVE, true],
+    ["production", TEST, false],
+    ["preview", LIVE, false],
+    ["preview", TEST, true],
+    ["test", LIVE, false],
+    ["test", TEST, true],
+  ] as const)("APP_ENV=%s con %s → configurado: %s", (appEnv, key, configured) => {
+    const config = billingConfigFrom({ ...base, APP_ENV: appEnv, STRIPE_SECRET_KEY: key });
+    expect(config !== null).toBe(configured);
+    if (config) expect(config.live).toBe(appEnv === "production");
+  });
+
+  it("sin clave o sin secreto del webhook, no hay cobro de suscripciones", () => {
+    expect(
+      billingConfigFrom({ ...base, APP_ENV: "test", STRIPE_SECRET_KEY: undefined }),
+    ).toBeNull();
+    expect(
+      billingConfigFrom({
+        ...base,
+        APP_ENV: "test",
+        STRIPE_SECRET_KEY: TEST,
+        STRIPE_BILLING_WEBHOOK_SECRET: undefined,
+      }),
+    ).toBeNull();
   });
 });

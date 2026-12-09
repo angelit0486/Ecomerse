@@ -1,5 +1,6 @@
 import type { Sql } from "@/server/db/role-clients";
 import { AppError } from "@/server/errors";
+import { log } from "@/server/observability/logger";
 import { openWithAny, seal } from "@/server/security/secret-box";
 
 import type { MercadoPagoApi } from "./mercadopago";
@@ -24,6 +25,11 @@ export interface CredentialDeps {
   oauth: MercadoPagoOAuthConfig | null;
   /** Cuentas conectadas antes de ADR-041 (sin llaves propias) siguen con esta. */
   platformToken: string;
+  /**
+   * SEC-P1-05: tiendas que pueden usar `platformToken` sin llaves propias
+   * (`MERCADOPAGO_PLATFORM_STORE_IDS`). `null` = sin lista (conducta anterior, con aviso).
+   */
+  platformStoreIds?: ReadonlySet<string> | null;
   now?: () => Date;
 }
 
@@ -74,16 +80,61 @@ export async function refreshAccount(
   return tokens.accessToken;
 }
 
+/** `MERCADOPAGO_PLATFORM_STORE_IDS` → conjunto de tiendas (o null sin la variable). */
+export function parsePlatformStoreIds(value: string | undefined): ReadonlySet<string> | null {
+  if (value === undefined) return null;
+  return new Set(
+    value
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+}
+
+/** Tiendas ya avisadas en esta instancia: un aviso por tienda, no uno por cobro. */
+const warnedFallback = new Set<string>();
+
+/** Solo pruebas: olvida los avisos ya emitidos. */
+export function resetPlatformFallbackWarnings(): void {
+  warnedFallback.clear();
+}
+
+/**
+ * SEC-P1-05 (MM-004). Una cuenta sin llaves propias cobraría con el token de la
+ * PLATAFORMA: el dinero de una tienda ajena llegaría a la cuenta de la plataforma.
+ * Con la lista definida, solo las tiendas listadas pueden hacerlo; las demás
+ * fallan antes de cualquier llamada a Mercado Pago. Sin la lista, se conserva la
+ * conducta anterior (para no romper las tiendas propias) y se avisa en el registro.
+ */
+export function platformTokenFor(
+  policy: { token: string; storeIds: ReadonlySet<string> | null },
+  account: PaymentAccountCredentials,
+): string {
+  const storeId = account.storeId ?? null;
+  if (policy.storeIds) {
+    if (storeId && policy.storeIds.has(storeId)) return policy.token;
+    log.warn("payments.platform_token_refused", { store_id: storeId });
+    throw new AppError("provider_error");
+  }
+  const key = storeId ?? "unknown";
+  if (!warnedFallback.has(key)) {
+    warnedFallback.add(key);
+    log.warn("payments.platform_token_fallback", { store_id: storeId });
+  }
+  return policy.token;
+}
+
 /** Token con el que se habla con Mercado Pago en nombre de la cuenta de la tienda. */
 export function createTokenResolver(
   deps: CredentialDeps,
 ): (account: PaymentAccountCredentials) => Promise<string> {
+  const policy = { token: deps.platformToken, storeIds: deps.platformStoreIds ?? null };
   return async (account) => {
-    if (!account.id) return deps.platformToken;
+    if (!account.id) return platformTokenFor(policy, account);
     const [row] = await deps.db<
       Row[]
     >`select * from system.mercadopago_credentials(${account.id}::uuid)`;
-    if (!row) return deps.platformToken;
+    if (!row) return platformTokenFor(policy, account);
     const now = deps.now?.() ?? new Date();
     if (new Date(row.expires_at).getTime() - now.getTime() < RENEW_MARGIN_MS && deps.oauth) {
       const fresh = await refreshAccount(deps, account.id);

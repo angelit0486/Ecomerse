@@ -4,6 +4,7 @@ import type { Sql } from "@/server/db/role-clients";
 import { z } from "zod";
 
 import { AppError } from "@/server/errors";
+import type { ServerEnv } from "@/config/env";
 import { serverEnv } from "@/server/env";
 import { StripeApi, verifyStripeSignature } from "@/server/payments/stripe";
 
@@ -24,8 +25,28 @@ export interface BillingConfig {
 
 /** Stripe Billing configurado (clave de plataforma + secreto del webhook de cobro), o null. */
 export function stripeBilling(): BillingConfig | null {
-  const env = serverEnv();
+  return billingConfigFrom(serverEnv());
+}
+
+type BillingEnv = Pick<
+  ServerEnv,
+  | "APP_ENV"
+  | "STRIPE_SECRET_KEY"
+  | "STRIPE_BILLING_WEBHOOK_SECRET"
+  | "STRIPE_API_BASE"
+  | "STRIPE_BILLING_TAX_RATE_ID"
+>;
+
+/**
+ * Igual que `stripeProvider()` (MM-004): en producción solo claves `sk_live_` y
+ * fuera de producción solo `sk_test_`. Con la clave del modo equivocado no hay
+ * cobro de suscripciones (null), nunca un cobro real desde una vista previa ni uno
+ * de prueba en producción.
+ */
+export function billingConfigFrom(env: BillingEnv): BillingConfig | null {
   if (!env.STRIPE_SECRET_KEY || !env.STRIPE_BILLING_WEBHOOK_SECRET) return null;
+  const live = env.STRIPE_SECRET_KEY.startsWith("sk_live_");
+  if (live !== (env.APP_ENV === "production")) return null;
   return {
     api: new StripeApi({
       secretKey: env.STRIPE_SECRET_KEY,
@@ -33,7 +54,7 @@ export function stripeBilling(): BillingConfig | null {
       ...(env.STRIPE_API_BASE ? { apiBase: env.STRIPE_API_BASE } : {}),
     }),
     webhookSecret: env.STRIPE_BILLING_WEBHOOK_SECRET,
-    live: env.STRIPE_SECRET_KEY.startsWith("sk_live_"),
+    live,
     taxRateId: env.STRIPE_BILLING_TAX_RATE_ID ?? null,
   };
 }

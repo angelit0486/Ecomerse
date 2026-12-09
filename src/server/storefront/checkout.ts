@@ -107,6 +107,7 @@ export async function startPayment(
         provider: data.account.provider,
         mode: data.account.mode,
         publicConfig: data.account.public_config,
+        storeId,
       },
       payment: {
         id: data.payment.id,
