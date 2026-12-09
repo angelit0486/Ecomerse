@@ -14,3 +14,8 @@ b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/payments/readiness.test.ts:s
 38939d7df3472ad1c562c0cec85186faa3b96a52:src/server/billing/stripe-billing.test.ts:stripe-access-token:277
 38939d7df3472ad1c562c0cec85186faa3b96a52:src/server/payments/readiness.test.ts:stripe-access-token:73
 38939d7df3472ad1c562c0cec85186faa3b96a52:src/server/payments/readiness.test.ts:stripe-access-token:77
+# Falso positivo (regla generic-api-key) en el commit 5f8e1ab (MM-007): prefijo
+# FICTICIO de una llave de API en una prueba del panel de integraciones. El
+# commit siguiente lo cambia por un valor sin entropía (pruva_000000000000);
+# esta huella solo cubre ese commit ya publicado, sin reescribir la historia.
+5f8e1ab370aa5653c236e43c3e76ef85b38eda8f:src/app/admin/[storeHandle]/ajustes/integraciones/page.test.tsx:generic-api-key:98

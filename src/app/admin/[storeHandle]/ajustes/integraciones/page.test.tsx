@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  flag: true,
+  sealKey: true,
+  permissions: new Set<string>(["store.update"]),
+  tables: {} as Record<string, unknown[]>,
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+vi.mock("@/server/auth/store-context-page", () => ({
+  getStoreContextForPage: async () => ({
+    userId: "u1",
+    store: { id: "s1", handle: "tienda", currency: "MXN" },
+    orgRole: null,
+    accessMode: "full",
+    supportGrantId: null,
+    permissions: mocks.permissions,
+  }),
+}));
+vi.mock("@/server/webhooks/secrets", () => ({
+  webhookSealKey: () => (mocks.sealKey ? Buffer.alloc(32) : null),
+}));
+vi.mock("@/server/supabase/server", () => ({
+  createSupabaseServerClient: async () => ({
+    from: (table: string) => {
+      const q = {
+        select: () => q,
+        eq: () => q,
+        order: () => q,
+        limit: () => q,
+        then: (ok: (v: unknown) => unknown) => ok({ data: mocks.tables[table] ?? [], error: null }),
+      };
+      return q;
+    },
+  }),
+}));
+vi.mock("../../_shared/panel-flags", () => ({ panelFlagEnabled: async () => mocks.flag }));
+vi.mock("./actions", () => ({
+  createApiKey: async () => ({}),
+  revokeApiKey: async () => ({}),
+  createWebhookEndpoint: async () => ({}),
+  setWebhookEndpointActive: async () => ({}),
+  retryWebhookDelivery: async () => ({}),
+}));
+
+import IntegrationsPage from "./page";
+
+const params = Promise.resolve({ storeHandle: "tienda" });
+
+beforeEach(() => {
+  mocks.flag = true;
+  mocks.sealKey = true;
+  mocks.permissions = new Set(["store.update"]);
+  mocks.tables = {};
+});
+afterEach(cleanup);
+
+describe("Integraciones", () => {
+  it("sin store.update o sin el interruptor: 404", async () => {
+    mocks.permissions = new Set(["store.read"]);
+    await expect(IntegrationsPage({ params })).rejects.toThrow("NEXT_NOT_FOUND");
+    mocks.permissions = new Set(["store.update"]);
+    mocks.flag = false;
+    await expect(IntegrationsPage({ params })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("estados vacíos y formularios", async () => {
+    render(await IntegrationsPage({ params }));
+    expect(screen.getByText("Todavía no tienes llaves.")).toBeTruthy();
+    expect(screen.getByText("Todavía no tienes destinos.")).toBeTruthy();
+    expect(screen.getByText(/Aún no hay entregas/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Crear llave" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Crear destino" })).toBeTruthy();
+  });
+
+  it("sin PAYMENT_CREDENTIALS_KEY lo dice por nombre y no ofrece crear destinos", async () => {
+    mocks.sealKey = false;
+    render(await IntegrationsPage({ params }));
+    expect(screen.getByRole("status").textContent).toContain("PAYMENT_CREDENTIALS_KEY");
+    expect(screen.queryByRole("button", { name: "Crear destino" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Crear llave" })).toBeTruthy();
+  });
+
+  it("muestra solo el prefijo de la llave y las entregas con reintento", async () => {
+    mocks.tables = {
+      store_api_keys: [
+        {
+          id: "k1",
+          name: "ERP",
+          key_prefix: "pruva_000000000000",
+          scopes: ["orders:read"],
+          created_at: "2026-12-01T10:00:00Z",
+          last_used_at: null,
+          revoked_at: null,
+        },
+      ],
+      webhook_endpoints: [
+        {
+          id: "w1",
+          url: "https://erp.ejemplo.com/h",
+          events: ["order.paid"],
+          active: true,
+          created_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+      webhook_deliveries: [
+        {
+          id: "d1",
+          endpoint_id: "w1",
+          event_type: "order.paid",
+          status: "dead",
+          attempts: 6,
+          next_attempt_at: "2026-12-01T10:00:00Z",
+          response_status: 503,
+          last_error: "http_503",
+          created_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+    };
+    const { container } = render(await IntegrationsPage({ params }));
+    expect(screen.getByText("pruva_000000000000_…")).toBeTruthy();
+    expect(container.textContent).toContain("Pedidos (lectura)");
+    expect(container.textContent).toContain("Sin entregar (agotó intentos)");
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Revocar" })).toBeTruthy();
+  });
+});

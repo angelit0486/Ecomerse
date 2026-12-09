@@ -77,6 +77,12 @@ export const STORE_FEATURES: Record<string, StoreFeatureCopy> = {
       "Cada día revisa el margen de tus productos con su costo. Si alguno queda por debajo del mínimo que elijas, te avisa; si lo pides, también lo pausa para no vender con pérdida. Tú decides cuándo reactivarlo. Necesita «Rentabilidad» encendida.",
     where: "Este panel, en «Vender» → Rentabilidad",
   },
+  public_api: {
+    title: "API e integraciones",
+    description:
+      "Conecta herramientas externas (ERP, punto de venta, marketplaces) con llaves de solo lectura para pedidos, productos e inventario, y recibe avisos firmados cuando un pedido se paga, se envía o se cancela. No da acceso a tu panel.",
+    where: "Ajustes → Integraciones",
+  },
   email_texts: {
     title: "Correos con tu texto",
     description:

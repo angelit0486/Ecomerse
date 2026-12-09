@@ -29,8 +29,10 @@ import { createRetentionHandlers } from "@/server/maintenance/retention";
 import { createHealthHandlers } from "@/server/platform/health-handlers";
 import { createStorageAdmin } from "@/server/privileged/storage-admin";
 import { createPurgeHandlers } from "@/server/privacy/purge-anonymized";
+import { parseKey } from "@/server/security/secret-box";
 import { invalidateStore } from "@/server/storefront/cache";
 import { storeOrigin } from "@/server/storefront/seo";
+import { createWebhookHandlers } from "@/server/webhooks/handlers";
 
 import type { JobHandler, JobRegistry } from "./types";
 
@@ -103,6 +105,23 @@ const publishRuns = () => createPublishHandlers({ db: workerDb(), onPublished: i
 const catalog = () => createCatalogHandlers({ db: workerDb(), onPublished: invalidateStore });
 const compliance = () =>
   createComplianceHandlers({ db: workerDb(), onUnpublished: invalidateStore });
+
+// MM-007: webhooks salientes; sin PAYMENT_CREDENTIALS_KEY quedan apagados.
+const webhooks = () => {
+  const env = serverEnv();
+  return createWebhookHandlers({
+    db: workerDb(),
+    keys: env.PAYMENT_CREDENTIALS_KEY
+      ? {
+          key: parseKey(env.PAYMENT_CREDENTIALS_KEY),
+          previousKey: env.PAYMENT_CREDENTIALS_KEY_PREVIOUS
+            ? parseKey(env.PAYMENT_CREDENTIALS_KEY_PREVIOUS)
+            : null,
+        }
+      : null,
+    sendOptions: env.REMOTE_FETCH_TEST_ORIGIN ? { testOrigin: env.REMOTE_FETCH_TEST_ORIGIN } : {},
+  });
+};
 
 const domains = () => {
   const env = serverEnv();
@@ -195,6 +214,7 @@ const handlers: Array<[string, JobHandler]> = [
   ["catalog.apply_sales", lazy("catalog.apply_sales", catalog)],
   // MM-006: margen de seguridad (avisa o pausa; nunca reactiva).
   ["catalog.safety_margin", lazy("catalog.safety_margin", catalog)],
+  ["webhook.deliver", lazy("webhook.deliver", webhooks)],
   ["domains.verify", lazy("domains.verify", domains)],
   // Dirección de la plataforma de una tienda nueva (2026-11-10).
   ["domains.attach_platform", lazy("domains.attach_platform", domains)],

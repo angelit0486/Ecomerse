@@ -10,7 +10,10 @@ import {
   marginLabel,
   minusDays,
   missingCostNote,
+  missingProductCostNote,
   missingShippingNote,
+  netBasisLabel,
+  netProfitView,
   orderCostLabel,
   PROFIT_RANGES,
   profitCoverage,
@@ -92,6 +95,8 @@ export default async function ProfitPage({
   const coverage = profitCoverage(report);
   const missingNote = missingCostNote(report);
   const shippingNote = missingShippingNote(report);
+  const productCostNote = missingProductCostNote(report);
+  const net = netProfitView(report);
   // La comisión es un ajuste de la tienda (store.update); el reporte ya exige ver costos.
   const canEditFee = hasPermission(ctx, "store.update");
   const feeForm = canEditFee ? (
@@ -214,9 +219,10 @@ export default async function ProfitPage({
             <h2 id="neta" className="font-semibold">
               Utilidad neta
             </h2>
-            {shippingNote && (
+            {(shippingNote || productCostNote) && (
               <div role="status" className="space-y-2 rounded-md border border-fg p-4 text-sm">
-                <p>{shippingNote}</p>
+                {shippingNote && <p>{shippingNote}</p>}
+                {productCostNote && <p>{productCostNote}</p>}
                 {canOrders && (
                   <p>
                     <Link href={`${base}/pedidos`} className="font-medium underline">
@@ -229,9 +235,7 @@ export default async function ProfitPage({
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
               <div className="rounded-md border border-border p-4">
                 <dt className="text-[13px] text-fg-muted">Comisiones (estimadas)</dt>
-                <dd className="mt-1 text-xl font-semibold tabular-nums">
-                  {m(report.payment_fees)}
-                </dd>
+                <dd className="mt-1 text-xl font-semibold tabular-nums">{m(net.paymentFees)}</dd>
                 <dd className="mt-1 text-[13px] text-fg-muted">
                   {report.payment_fee_configured
                     ? `${bpsLabel(report.payment_fee_bps)} + ${m(report.payment_fee_fixed)} por pago.`
@@ -240,11 +244,9 @@ export default async function ProfitPage({
               </div>
               <div className="rounded-md border border-border p-4">
                 <dt className="text-[13px] text-fg-muted">Envío (costo real)</dt>
-                <dd className="mt-1 text-xl font-semibold tabular-nums">
-                  {m(report.shipping_cost)}
-                </dd>
+                <dd className="mt-1 text-xl font-semibold tabular-nums">{m(net.shippingCost)}</dd>
                 <dd className="mt-1 text-[13px] text-fg-muted">
-                  Cobraste {m(report.shipping_charged_net)} de envío, sin impuesto.
+                  Cobraste {m(net.shippingChargedNet)} de envío, sin impuesto.
                 </dd>
               </div>
               {coverage.state !== "none" && (
@@ -255,12 +257,17 @@ export default async function ProfitPage({
                   </dd>
                   {!report.net_profit_complete && (
                     <dd className="mt-1 text-[13px] text-fg-muted">
-                      Incompleta: solo pedidos con todos sus costos capturados.
+                      Incompleta: solo suma los pedidos con todos sus costos capturados.
                     </dd>
                   )}
                 </div>
               )}
             </dl>
+            {net.partial && (
+              <p className="text-[13px] text-fg-muted">
+                {netBasisLabel(net.orders)} La utilidad de esos pedidos es {m(net.profit)}.
+              </p>
+            )}
             <p className="max-w-prose text-[13px] text-fg-muted">
               Utilidad neta = utilidad − comisiones − costo real del envío + envío cobrado sin
               impuesto. La comisión es una estimación con el porcentaje que tú indicas; el costo de
