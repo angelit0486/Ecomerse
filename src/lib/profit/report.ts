@@ -31,6 +31,19 @@ export const profitReportSchema = z.object({
   orders_without_shipping_cost: z.number().int().default(0),
   net_profit: cents.default(0),
   net_profit_complete: z.boolean().default(false),
+  // MM-007: totales del MISMO conjunto de pedidos que `net_profit` (los que
+  // tienen todos sus costos). Un reporte anterior no los trae: null.
+  orders_without_product_cost: z.number().int().default(0),
+  net_profit_basis: z
+    .object({
+      orders: z.number().int(),
+      profit: cents,
+      payment_fees: cents,
+      shipping_cost: cents,
+      shipping_charged_net: cents,
+    })
+    .nullable()
+    .default(null),
   products: z.array(
     z.object({
       product_id: z.string().nullable(),
@@ -173,6 +186,58 @@ export function missingShippingNote(r: ProfitReport): string | null {
   return n === 1
     ? "Falta 1 pedido sin costo de envío: no entra en la utilidad neta. Captúralo en el detalle del pedido."
     : `Faltan ${n} pedidos sin costo de envío: no entran en la utilidad neta. Captúralos en el detalle de cada pedido.`;
+}
+
+/**
+ * Lo que muestran las tarjetas de la utilidad neta: los totales del mismo
+ * conjunto de pedidos que la neta (MM-007), para que
+ * utilidad − comisiones − envío + envío cobrado = utilidad neta. `partial`
+ * dice si ese conjunto deja fuera pedidos del periodo.
+ */
+export function netProfitView(r: ProfitReport): {
+  orders: number;
+  profit: number;
+  paymentFees: number;
+  shippingCost: number;
+  shippingChargedNet: number;
+  partial: boolean;
+} {
+  const b = r.net_profit_basis;
+  if (!b) {
+    // Base anterior a MM-007: solo están los totales de todo el periodo.
+    return {
+      orders: r.orders,
+      profit: r.profit,
+      paymentFees: r.payment_fees,
+      shippingCost: r.shipping_cost,
+      shippingChargedNet: r.shipping_charged_net,
+      partial: false,
+    };
+  }
+  return {
+    orders: b.orders,
+    profit: b.profit,
+    paymentFees: b.payment_fees,
+    shippingCost: b.shipping_cost,
+    shippingChargedNet: b.shipping_charged_net,
+    partial: b.orders < r.orders,
+  };
+}
+
+/** «de los 2 pedidos incluidos en la utilidad neta» (texto de las tarjetas). */
+export function netBasisLabel(orders: number): string {
+  return orders === 1
+    ? "Del 1 pedido incluido en la utilidad neta."
+    : `De los ${orders} pedidos incluidos en la utilidad neta.`;
+}
+
+/** Aviso de pedidos con unidades sin costo de producto (no entran en la neta). */
+export function missingProductCostNote(r: ProfitReport): string | null {
+  const n = r.orders_without_product_cost;
+  if (n <= 0) return null;
+  return n === 1
+    ? "1 pedido tiene productos sin costo capturado: no entra en la utilidad neta."
+    : `${n} pedidos tienen productos sin costo capturado: no entran en la utilidad neta.`;
 }
 
 /** Respuesta de `public.profit_order_shipping_cost()`: null = sin capturar (nunca 0 inventado). */

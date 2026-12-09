@@ -7,7 +7,10 @@ import {
   marginLabel,
   minusDays,
   missingCostNote,
+  missingProductCostNote,
   missingShippingNote,
+  netBasisLabel,
+  netProfitView,
   orderCostLabel,
   parsePercentToBps,
   profitCoverage,
@@ -224,5 +227,50 @@ describe("utilidad neta (MM-005)", () => {
       shippingCostSchema.safeParse({ order_id: "o1", shipping_cost: 1.5, requires_shipping: true })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("base de la utilidad neta (MM-007)", () => {
+  it("un reporte anterior sin base usa los totales del periodo", () => {
+    const v = netProfitView(base);
+    expect(v.partial).toBe(false);
+    expect(v.orders).toBe(base.orders);
+    expect(base.net_profit_basis).toBeNull();
+    expect(base.orders_without_product_cost).toBe(0);
+  });
+
+  it("con base: las tarjetas cuadran con la neta (números de pgTAP 159)", () => {
+    const r = profitReportSchema.parse({
+      ...base,
+      orders: 3,
+      profit: 11621,
+      payment_fees: 3058,
+      shipping_charged_net: 20000,
+      shipping_cost: 12000,
+      net_profit: 6503,
+      net_profit_basis: {
+        orders: 2,
+        profit: 5621,
+        payment_fees: 2118,
+        shipping_cost: 12000,
+        shipping_charged_net: 15000,
+      },
+    });
+    const v = netProfitView(r);
+    expect(v.partial).toBe(true);
+    expect(v.profit - v.paymentFees - v.shippingCost + v.shippingChargedNet).toBe(r.net_profit);
+    // Con los totales de todo el periodo NO cuadraba (el defecto de MM-005).
+    expect(r.profit - r.payment_fees - r.shipping_cost + r.shipping_charged_net).not.toBe(
+      r.net_profit,
+    );
+  });
+
+  it("textos", () => {
+    expect(netBasisLabel(1)).toBe("Del 1 pedido incluido en la utilidad neta.");
+    expect(netBasisLabel(2)).toBe("De los 2 pedidos incluidos en la utilidad neta.");
+    expect(missingProductCostNote(base)).toBeNull();
+    expect(
+      missingProductCostNote(profitReportSchema.parse({ ...base, orders_without_product_cost: 2 })),
+    ).toMatch(/^2 pedidos tienen productos sin costo/);
   });
 });

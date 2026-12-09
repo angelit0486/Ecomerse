@@ -287,6 +287,63 @@ describe("Utilidad neta (MM-005)", () => {
   });
 });
 
+describe("Utilidad neta consistente (MM-007)", () => {
+  it("las tarjetas muestran los totales de los pedidos incluidos en la neta", async () => {
+    await renderPage({
+      ...base,
+      orders: 3,
+      profit: 11621,
+      payment_fee_configured: true,
+      payment_fee_bps: 360,
+      payment_fee_fixed: 400,
+      payment_fees: 3058,
+      shipping_charged_net: 20000,
+      shipping_cost: 12000,
+      orders_without_shipping_cost: 1,
+      net_profit: 6503,
+      net_profit_complete: false,
+      net_profit_basis: {
+        orders: 2,
+        profit: 5621,
+        payment_fees: 2118,
+        shipping_cost: 12000,
+        shipping_charged_net: 15000,
+      },
+    });
+    const neta = screen.getByRole("region", { name: "Utilidad neta" });
+    expect(within(neta).getByText(m(2118))).toBeTruthy();
+    expect(within(neta).queryByText(m(3058))).toBeNull();
+    expect(within(neta).getByText(`Cobraste ${m(15000)} de envío, sin impuesto.`)).toBeTruthy();
+    expect(within(neta).getByText(m(6503))).toBeTruthy();
+    expect(
+      within(neta).getByText(/De los 2 pedidos incluidos en la utilidad neta\./).textContent,
+    ).toContain(m(5621));
+    expect(
+      within(neta).getByText("Incompleta: solo suma los pedidos con todos sus costos capturados."),
+    ).toBeTruthy();
+  });
+
+  it("avisa de los pedidos con productos sin costo", async () => {
+    await renderPage({
+      ...base,
+      orders_without_product_cost: 1,
+      net_profit_complete: false,
+      net_profit_basis: {
+        orders: 0,
+        profit: 0,
+        payment_fees: 0,
+        shipping_cost: 0,
+        shipping_charged_net: 0,
+      },
+    });
+    expect(
+      screen.getByText(
+        "1 pedido tiene productos sin costo capturado: no entra en la utilidad neta.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
 describe("Margen de seguridad (MM-006)", () => {
   const safety = {
     configured: true,
