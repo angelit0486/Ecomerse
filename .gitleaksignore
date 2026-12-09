@@ -1,0 +1,11 @@
+# Falsos positivos de gitleaks (regla stripe-access-token) en el commit b1a963b
+# (MM-004): claves de Stripe FICTICIAS en pruebas unitarias, nunca reales. El
+# commit siguiente las cambia por el patrón del repo (sk_test_0000000000, sin
+# entropía); estas huellas solo cubren ese commit ya publicado, sin reescribir
+# la historia.
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/billing/stripe-billing.test.ts:stripe-access-token:277
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/billing/stripe-billing.test.ts:stripe-access-token:278
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/app/platform/salud/page.test.tsx:stripe-access-token:35
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/payments/readiness.test.ts:stripe-access-token:13
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/payments/readiness.test.ts:stripe-access-token:73
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/payments/readiness.test.ts:stripe-access-token:77

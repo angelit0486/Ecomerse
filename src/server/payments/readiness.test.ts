@@ -10,7 +10,7 @@ const FULL: ReadinessEnv = {
   MERCADOPAGO_CLIENT_ID: "1234567",
   MERCADOPAGO_CLIENT_SECRET: "readinessclientsecret000",
   PAYMENT_CREDENTIALS_KEY: "A".repeat(43) + "=",
-  STRIPE_SECRET_KEY: "sk_test_readiness00000",
+  STRIPE_SECRET_KEY: "sk_test_0000000000",
   STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_readinessconnect00",
   STRIPE_BILLING_WEBHOOK_SECRET: "whsec_readinessbilling00",
   SEND_EMAIL_HOOK_SECRET: "v1,whsec_cmVhZGluZXNzaG9va3NlY3JldDAw",
@@ -70,11 +70,11 @@ describe("paymentsReadiness", () => {
     const live = byKey({
       ...FULL,
       APP_ENV: "production",
-      STRIPE_SECRET_KEY: "sk_live_readiness000",
+      STRIPE_SECRET_KEY: "sk_live_0000000000",
     });
     expect(live.stripe_billing!.ok).toBe(true);
     expect(
-      byKey({ ...FULL, STRIPE_SECRET_KEY: "sk_live_readiness000" }).stripe_connect!.missing,
+      byKey({ ...FULL, STRIPE_SECRET_KEY: "sk_live_0000000000" }).stripe_connect!.missing,
     ).toEqual(["STRIPE_SECRET_KEY (fuera de producción debe ser una clave de prueba)"]);
   });
 

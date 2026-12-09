@@ -274,8 +274,8 @@ describe("billingConfigFrom: modo de la clave (MM-004, igual que stripeProvider)
     STRIPE_API_BASE: undefined,
     STRIPE_BILLING_TAX_RATE_ID: undefined,
   };
-  const LIVE = "sk_live_0000000000example";
-  const TEST = "sk_test_0000000000example";
+  const LIVE = "sk_live_0000000000";
+  const TEST = "sk_test_0000000000";
 
   it.each([
     ["production", LIVE, true],
