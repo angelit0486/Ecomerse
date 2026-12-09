@@ -70,6 +70,10 @@ MANIFEST=(
   "20261210000100_reconcile_store_id.sql 4b11cca277142828b3c65e83b1c3ebd7c46d73e417e63b57990e8e768c0a7378"
   # MM-006: margen de seguridad (dos tablas nuevas con RLS forzado; interruptor apagado).
   "20261210000200_safety_margin.sql 25125570e221da01dc82d40669eb0507f259bc7c8f19b961e397ef725363fd53"
+  # MM-007: la utilidad neta y sus totales salen del mismo conjunto de pedidos (misma firma).
+  "20261211000100_profit_net_basis.sql 5b30157d7683529e18d8dca69d7b7e5ae53fae9c71171ed032f07ee9e5ded1e5"
+  # MM-007: API pública v1 y webhooks salientes (tres tablas nuevas con RLS forzado; interruptor apagado).
+  "20261211000200_public_api.sql 81e9a02d9ada030a392047ee12b3b970d0768a0d7d54598a9db5858b70e4e66d"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh

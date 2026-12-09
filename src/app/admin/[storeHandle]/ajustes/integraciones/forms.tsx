@@ -1,0 +1,214 @@
+"use client";
+
+import { useState } from "react";
+
+import { API_SCOPE_OPTIONS, WEBHOOK_EVENT_OPTIONS } from "@/lib/integrations/validate";
+import { Button } from "@/ui/primitives/button";
+import { useSafeActionState } from "@/ui/use-safe-action-state";
+
+import { FormFeedback } from "../../_shared/form-feedback";
+import {
+  createApiKey,
+  createWebhookEndpoint,
+  retryWebhookDelivery,
+  revokeApiKey,
+  setWebhookEndpointActive,
+  type IntegrationState,
+} from "./actions";
+
+const inputClass =
+  "h-11 md:h-9 rounded-[var(--radius-control)] border border-control bg-surface px-2 text-sm";
+
+/** Valor que se muestra una sola vez, con botón de copiar. */
+function RevealOnce({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="space-y-2 rounded-md border border-warning p-3" role="status">
+      <p className="text-sm font-medium">{label}</p>
+      <code
+        data-testid="reveal-once"
+        className="block break-all rounded border border-border p-2 text-sm"
+      >
+        {value}
+      </code>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          navigator.clipboard?.writeText(value).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          );
+        }}
+      >
+        {copied ? "Copiada" : "Copiar"}
+      </Button>
+    </div>
+  );
+}
+
+export function CreateKeyForm({ storeHandle }: { storeHandle: string }) {
+  const [state, action, pending] = useSafeActionState<IntegrationState, FormData>(
+    createApiKey.bind(null, storeHandle),
+    {},
+  );
+  return (
+    <form action={action} className="space-y-3 rounded-md border border-border p-4">
+      <h3 className="font-semibold">Nueva llave</h3>
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Nombre
+        <input
+          name="name"
+          required
+          maxLength={80}
+          defaultValue={state.values?.name ?? ""}
+          placeholder="Por ejemplo: ERP del almacén"
+          aria-invalid={state.fields?.name ? true : undefined}
+          className={inputClass}
+        />
+      </label>
+      <fieldset className="space-y-1 text-sm">
+        <legend className="font-medium">Qué puede leer</legend>
+        {API_SCOPE_OPTIONS.map((o) => (
+          <label key={o.value} className="flex items-center gap-2">
+            <input type="checkbox" name="scopes" value={o.value} defaultChecked />
+            {o.label}
+          </label>
+        ))}
+      </fieldset>
+      <Button type="submit" disabled={pending}>
+        {pending ? "Creando…" : "Crear llave"}
+      </Button>
+      <FormFeedback state={state} />
+      {state.reveal ? (
+        <RevealOnce label="Tu llave (se muestra una sola vez)" value={state.reveal} />
+      ) : null}
+    </form>
+  );
+}
+
+export function RevokeKeyButton({
+  storeHandle,
+  keyId,
+  name,
+}: {
+  storeHandle: string;
+  keyId: string;
+  name: string;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [state, action, pending] = useSafeActionState<IntegrationState, FormData>(
+    revokeApiKey.bind(null, storeHandle, keyId),
+    {},
+  );
+  if (!confirming)
+    return (
+      <Button type="button" size="sm" variant="secondary" onClick={() => setConfirming(true)}>
+        Revocar
+      </Button>
+    );
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-2">
+      <span className="text-sm">¿Revocar «{name}»? Deja de funcionar de inmediato.</span>
+      <Button
+        type="submit"
+        size="sm"
+        variant="danger"
+        disabled={pending}
+        aria-label={`Confirmar revocar ${name}`}
+      >
+        Sí, revocar
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+        Cancelar
+      </Button>
+      <FormFeedback state={state} />
+    </form>
+  );
+}
+
+export function CreateEndpointForm({ storeHandle }: { storeHandle: string }) {
+  const [state, action, pending] = useSafeActionState<IntegrationState, FormData>(
+    createWebhookEndpoint.bind(null, storeHandle),
+    {},
+  );
+  return (
+    <form action={action} className="space-y-3 rounded-md border border-border p-4">
+      <h3 className="font-semibold">Nuevo destino de webhook</h3>
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Dirección (https)
+        <input
+          name="url"
+          type="url"
+          required
+          maxLength={500}
+          defaultValue={state.values?.url ?? ""}
+          placeholder="https://ejemplo.com/pruva/webhook"
+          aria-invalid={state.fields?.url ? true : undefined}
+          className={inputClass}
+        />
+      </label>
+      <fieldset className="space-y-1 text-sm">
+        <legend className="font-medium">Eventos</legend>
+        {WEBHOOK_EVENT_OPTIONS.map((o) => (
+          <label key={o.value} className="flex items-center gap-2">
+            <input type="checkbox" name="events" value={o.value} defaultChecked />
+            {o.label}
+          </label>
+        ))}
+      </fieldset>
+      <Button type="submit" disabled={pending}>
+        {pending ? "Creando…" : "Crear destino"}
+      </Button>
+      <FormFeedback state={state} />
+      {state.reveal ? (
+        <RevealOnce label="Secreto de firma (se muestra una sola vez)" value={state.reveal} />
+      ) : null}
+    </form>
+  );
+}
+
+export function EndpointActiveButton({
+  storeHandle,
+  endpointId,
+  active,
+}: {
+  storeHandle: string;
+  endpointId: string;
+  active: boolean;
+}) {
+  const [state, action, pending] = useSafeActionState<IntegrationState, FormData>(
+    setWebhookEndpointActive.bind(null, storeHandle, endpointId, !active),
+    {},
+  );
+  return (
+    <form action={action} className="flex items-center gap-2">
+      <Button type="submit" size="sm" variant="secondary" disabled={pending}>
+        {active ? "Pausar" : "Activar"}
+      </Button>
+      <FormFeedback state={state} />
+    </form>
+  );
+}
+
+export function RetryDeliveryButton({
+  storeHandle,
+  deliveryId,
+}: {
+  storeHandle: string;
+  deliveryId: string;
+}) {
+  const [state, action, pending] = useSafeActionState<IntegrationState, FormData>(
+    retryWebhookDelivery.bind(null, storeHandle, deliveryId),
+    {},
+  );
+  return (
+    <form action={action} className="flex items-center gap-2">
+      <Button type="submit" size="sm" variant="secondary" disabled={pending}>
+        Reintentar
+      </Button>
+      <FormFeedback state={state} />
+    </form>
+  );
+}

@@ -19,7 +19,7 @@ with tipos_nuevos(tipo) as (
     'payment.failed', 'payment.late_without_stock', 'payment.pending', 'payments.reconcile',
     'platform.health_check', 'privacy.purge_anonymized', 'rate_limits.purge', 'refund.execute',
     'refund.succeeded', 'return.approved', 'return.rejected', 'return.requested',
-    'stores.weekly_summary', 'tenant.owner_notice'
+    'stores.weekly_summary', 'tenant.owner_notice', 'webhook.deliver'
   ]::text[])
 )
 select 'versión del esquema' as comprobacion, public.app_schema_version() as valor,

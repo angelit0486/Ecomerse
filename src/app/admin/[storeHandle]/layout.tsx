@@ -43,6 +43,8 @@ export default async function StoreLayout({ children, params }: Props) {
   const showHelp = flags.some((f) => f.key === "panel_help" && f.enabled);
   const showHealth = flags.some((f) => f.key === "store_health" && f.enabled);
   const showEmailTexts = flags.some((f) => f.key === "email_texts" && f.enabled);
+  // MM-007 (interruptor public_api).
+  const showIntegrations = flags.some((f) => f.key === "public_api" && f.enabled);
   const showProfit = flags.some((f) => f.key === "profit_report" && f.enabled);
   const billingNotice = planNotice(billing?.subscription ?? null);
 
@@ -151,6 +153,11 @@ export default async function StoreLayout({ children, params }: Props) {
           label: "Correos",
           // Paso 20 (interruptor email_texts).
           show: showEmailTexts && hasPermission(ctx, "store.read"),
+        },
+        {
+          href: `${base}/ajustes/integraciones`,
+          label: "Integraciones",
+          show: showIntegrations && hasPermission(ctx, "store.update"),
         },
         {
           href: `${base}/ajustes/cumplimiento`,
