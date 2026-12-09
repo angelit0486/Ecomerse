@@ -90,6 +90,10 @@ MANIFEST=(
   "20261216000100_plan_features_new_stores.sql 116b2f011f22766877a6aefbc89dfb498556569702846df146af058236be0178"
   # MM-012: latidos, salud operativa, resumen de la plataforma y alertas.
   "20261216000200_ops_observability.sql 0d77cd96c811b000ff4f34c556792804d4224230b4a676df6afcf401faeb7b55"
+  # MM-013: entregas de webhook detenidas vuelven a la cola al reactivar o en el ajuste diario.
+  "20261217000100_webhook_resume_pending.sql 22edcf4814bc6311fb0697ee92ae4b840ee4c2e614fd4b57201df47a4824d939"
+  # MM-013: una sola copia del cálculo de utilidad (app.profit_order_rows) y su descarga en CSV.
+  "20261217000200_profit_order_rows.sql 04c47b6c045cceae251161910906894651fe6c58197cb333d6887ab9b4681ce6"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh
@@ -158,7 +162,7 @@ done
 
 echo "▸ 4. Verificación posterior (las mismas consultas del runbook, §5)"
 check() { [ "$(q -c "$2")" = "$3" ] && ok "$1" || fail "$1 (esperado $3, obtenido $(q -c "$2"))"; }
-check "versión final" "select public.app_schema_version()" "20261216000200"
+check "versión final" "select public.app_schema_version()" "20261217000200"
 check "1209-0100: store_profit_settings y order_shipping_costs con RLS forzado" "select bool_and(relrowsecurity and relforcerowsecurity) from pg_class where oid in ('public.store_profit_settings'::regclass, 'public.order_shipping_costs'::regclass)" "t"
 check "1117-0600 (transferencia): place_order aparta 24 horas con pago manual" "select prosrc ~ 'when v_provider = ''manual'' then 24 \* 60' from pg_proc where oid = 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)'::regprocedure" "t"
 check "1117-0600 (transferencia): place_order sigue solo para storefront_gateway" "select has_function_privilege('storefront_gateway', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('anon', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('authenticated', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute')" "t"

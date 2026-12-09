@@ -95,3 +95,31 @@ describe("data.retention (ADR-060)", () => {
     expect(n?.n).toBe(1);
   });
 });
+
+describe("webhooks.resume dentro del ajuste diario (MM-013 A.1)", () => {
+  it("reencola una entrega detenida una sola vez y no toca la entrega", async () => {
+    await admin`insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
+                values ('public_api', 'store', ${storeId}, true, 'prueba de integración MM-013')
+                on conflict do nothing`;
+    const [ep] = await admin<{ id: string }[]>`
+      insert into public.webhook_endpoints (store_id, url, events, secret_ciphertext)
+      values (${storeId}, 'https://hooks.example.test/ret', '{order.paid}', 'v1.iv.tag.ct') returning id`;
+    const [d] = await admin<{ id: string }[]>`
+      insert into public.webhook_deliveries (store_id, endpoint_id, event_id, event_type, payload, status, next_attempt_at)
+      values (${storeId}, ${ep!.id}, gen_random_uuid(), 'order.paid', '{}', 'pending', now() - interval '1 hour')
+      returning id`;
+    const jobs = () => admin<{ n: number }[]>`
+      select count(*)::int as n from system.jobs
+       where type = 'webhook.deliver' and payload ->> 'delivery_id' = ${d!.id}
+         and status in ('queued', 'running')`;
+
+    const log = await runJob();
+    expect(log).toContain("webhook_deliveries_resumed");
+    expect((await jobs())[0]!.n).toBe(1);
+    await runJob();
+    expect((await jobs())[0]!.n).toBe(1);
+    const [after] = await admin<{ status: string; attempts: number }[]>`
+      select status, attempts from public.webhook_deliveries where id = ${d!.id}`;
+    expect(after).toEqual({ status: "pending", attempts: 0 });
+  });
+});

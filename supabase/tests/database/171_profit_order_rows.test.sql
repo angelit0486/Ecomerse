@@ -17,7 +17,7 @@
 -- =============================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(19);
+select plan(39);
 
 create function pg_temp.err(p_sql text) returns text language plpgsql as $$
 declare v_msg text; v_detail text;
@@ -270,6 +270,74 @@ select is((select count(*)::integer from app.profit_order_rows(tests.fx('store_b
           1, 'aislamiento: la otra tienda solo ve su pedido');
 select is((select count(*)::integer from rows_a r join public.orders o on o.id = r.order_id where o.store_id <> tests.fx('store_a')),
           0, 'ningún pedido de otra tienda');
+
+-- ------------------------------------------------ 4. profit_export_rows (MM-013 B2)
+select ok(has_function_privilege('authenticated', 'public.profit_export_rows(uuid, date, date, text)', 'execute')
+          and not has_function_privilege('anon', 'public.profit_export_rows(uuid, date, date, text)', 'execute'),
+          'solo authenticated descarga');
+select tests.login('owner');
+create temp table ex as
+  select public.profit_export_rows(tests.fx('store_a'), '2026-03-10', '2026-03-10', 'pedidos') as v;
+create temp table rep as
+  select public.profit_report(tests.fx('store_a'), '2026-03-10', '2026-03-10') as v;
+grant select on ex, rep to authenticated;
+create function pg_temp.exsum(p_key text) returns bigint language sql as $$
+  select coalesce(sum((r ->> p_key)::bigint), 0)::bigint from ex, jsonb_array_elements(v -> 'rows') r
+$$;
+create function pg_temp.rep(p_key text) returns bigint language sql as $$ select (v ->> p_key)::bigint from rep $$;
+select is((select jsonb_array_length(v -> 'rows') from ex), 7, 'pedidos: una fila por pedido pagado no cancelado');
+select is(pg_temp.exsum('revenue'), pg_temp.rep('revenue'), 'suma de ingresos = revenue del reporte');
+select is(pg_temp.exsum('cost'), pg_temp.rep('cost'), 'suma de costo = cost del reporte');
+select is(pg_temp.exsum('other_refunds'), pg_temp.rep('other_refunds'), 'suma de reembolsos = other_refunds');
+select is(pg_temp.exsum('payment_fee'), pg_temp.rep('payment_fees'), 'suma de comisiones = payment_fees (con comisión real)');
+select is(pg_temp.exsum('shipping_cost'), pg_temp.rep('shipping_cost'), 'suma de costo de envío = shipping_cost');
+select is(pg_temp.exsum('net_profit'), pg_temp.rep('net_profit'), 'suma de utilidad neta = net_profit (solo completos)');
+select is((select count(*)::integer from ex, jsonb_array_elements(v -> 'rows') r where (r ->> 'complete')::boolean),
+          (select (v #>> '{net_profit_basis,orders}')::integer from rep), 'pedidos completos = base de la neta');
+select is((select count(*)::integer from ex, jsonb_array_elements(v -> 'rows') r where (r ->> 'payment_fee_is_actual')::boolean),
+          2, 'comisión real: X y P');
+select is((select jsonb_agg(distinct k order by k) from ex, jsonb_array_elements(v -> 'rows') r, jsonb_object_keys(r) k),
+          '["channel", "complete", "cost", "net_profit", "number", "other_refunds", "paid_at", "payment_fee", "payment_fee_is_actual", "profit", "revenue", "shipping_charged_net", "shipping_cost"]'::jsonb,
+          'sin datos personales del cliente: solo estas columnas');
+select is((select r ->> 'paid_at' from ex, jsonb_array_elements(v -> 'rows') r where r ->> 'number' = '#1001'),
+          '2026-03-10 12:00', 'fecha en la zona horaria de la tienda');
+select is((select jsonb_agg(r ->> 'channel') from jsonb_array_elements(
+             public.profit_export_rows(tests.fx('store_a'), '2026-03-10', '2026-03-10', 'canales') -> 'rows') r),
+          (select jsonb_agg(c ->> 'channel') || '["total"]'::jsonb from jsonb_array_elements(
+             public.profit_by_channel(tests.fx('store_a'), '2026-03-10', '2026-03-10') -> 'channels') c),
+          'canales: los mismos renglones que la pantalla y el total');
+select is(pg_temp.err(format('select public.profit_export_rows(%L, %L, %L, %L)', tests.fx('store_a'), '2025-01-01', '2026-03-10', 'pedidos')),
+          'validation_failed/range', 'más de 366 días: validation_failed/range');
+select is(pg_temp.err(format('select public.profit_export_rows(%L, %L, %L, %L)', tests.fx('store_a'), '2026-03-10', '2026-03-10', 'clientes')),
+          'validation_failed/view', 'vista desconocida: validation_failed/view');
+select public.store_set_feature(tests.fx('store_a'), 'profit_by_channel', false);
+select is(pg_temp.err(format('select public.profit_export_rows(%L, %L, %L, %L)', tests.fx('store_a'), '2026-03-10', '2026-03-10', 'canales')),
+          'not_found/feature', 'canales sin profit_by_channel: not_found/feature');
+select tests.logout();
+select ok((select count(*) from audit.audit_logs a where a.action = 'export.requested' and a.store_id = tests.fx('store_a')
+             and a.metadata ->> 'entity' = 'profit') >= 2, 'cada descarga queda en la auditoría');
+select tests.login('orders');
+select is(pg_temp.err(format('select public.profit_export_rows(%L, %L, %L, %L)', tests.fx('store_a'), '2026-03-10', '2026-03-10', 'pedidos')),
+          'forbidden', 'sin products.cost.read: denegado');
+select tests.logout();
+select tests.login('owner_b');
+select is(pg_temp.err(format('select public.profit_export_rows(%L, %L, %L, %L)', tests.fx('store_a'), '2026-03-10', '2026-03-10', 'pedidos')),
+          'forbidden', 'aislamiento: la dueña de B no descarga lo de A');
+select tests.logout();
+
+-- Tope de 20,000 filas: se clonan pedidos pagados del mismo día (solo en esta transacción).
+set local session_replication_role = replica;
+insert into public.orders
+select (jsonb_populate_record(null::public.orders, to_jsonb(o) || jsonb_build_object(
+          'id', gen_random_uuid(), 'display_number', '#C' || g, 'number', 100000 + g,
+          'checkout_idempotency_key', 'clone-idem-key-' || g, 'cart_id', null))).*
+  from public.orders o, generate_series(1, 20000) g
+ where o.id = tests.fx('ox');
+set local session_replication_role = origin;
+select tests.login('owner');
+select is(pg_temp.err(format('select public.profit_export_rows(%L, %L, %L, %L)', tests.fx('store_a'), '2026-03-10', '2026-03-10', 'pedidos')),
+          'validation_failed/too_many_rows', 'más de 20,000 filas: validation_failed/too_many_rows');
+select tests.logout();
 
 select * from finish();
 rollback;

@@ -74,10 +74,10 @@ const report = {
   total: row("total", { orders: 6, net_profit: 13000, orders_excluded: 2 }),
 };
 
-async function renderPage(rango?: string) {
+async function renderPage(rango?: string, csv?: string) {
   const ui = await ProfitByChannelPage({
     params: Promise.resolve({ storeHandle: "tienda" }),
-    searchParams: Promise.resolve(rango ? { rango } : {}),
+    searchParams: Promise.resolve({ ...(rango ? { rango } : {}), ...(csv ? { csv } : {}) }),
   });
   return render(ui);
 }
@@ -153,5 +153,17 @@ describe("Utilidad por canal", () => {
     mocks.permissions = new Set(perms);
     await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.calls).toEqual([]);
+  });
+
+  it("«Descargar CSV» baja la vista por canal con el rango de la pantalla (MM-013)", async () => {
+    await renderPage();
+    expect(screen.getByRole("link", { name: "Descargar CSV" }).getAttribute("href")).toBe(
+      "/admin/tienda/rentabilidad/exportar?desde=2026-12-01&hasta=2026-12-13&vista=canales",
+    );
+  });
+
+  it("explica por qué no se generó la descarga", async () => {
+    await renderPage(undefined, "muchas");
+    expect(screen.getByRole("alert").textContent).toContain("20,000");
   });
 });
