@@ -29,6 +29,14 @@ const statusOf = async (title: string) => {
   return row?.status;
 };
 
+/** Trabajos de esta tienda que aún no terminan (importación y publicación). */
+const pendingJobs = async () => {
+  const [row] = await admin<{ n: number }[]>`
+    select count(*)::int as n from system.jobs
+     where store_id = ${tenant.storeId} and status in ('queued', 'running')`;
+  return row?.n ?? 0;
+};
+
 test("«Publicado: sí» publica los que cumplen y explica los pendientes", async ({ page }) => {
   await loginNewStaff(page, ownerEmail);
   await page.goto(`/admin/${tenant.handle}/productos/importar`);
@@ -46,14 +54,24 @@ test("«Publicado: sí» publica los que cumplen y explica los pendientes", asyn
   await expect(page.getByRole("heading", { name: "hoja-pegada.csv" })).toBeVisible();
   await page.getByRole("button", { name: "Confirmar importación" }).click();
 
-  // La importación y después la publicación por tandas (como el cron).
-  await expect(async () => {
-    await runJobs();
-    await page.reload();
-    await expect(
-      page.getByRole("region", { name: "Publicación" }).getByRole("status"),
-    ).toContainText("1 publicado.", { timeout: 3_000 });
-  }).toPass({ timeout: 90_000 });
+  // La importación y después la publicación por tandas (como el cron). MM-014
+  // A.7: se espera el estado en la base (los trabajos de ESTA tienda terminados
+  // y la taza publicada), no el texto tras cada recarga: la cola es compartida
+  // con el resto de la suite y una pasada del runner puede tardar decenas de
+  // segundos. El plazo total sigue siendo de 90 s.
+  await expect
+    .poll(
+      async () => {
+        if ((await pendingJobs()) > 0) await runJobs();
+        return (await pendingJobs()) === 0 ? await statusOf("Taza de barro") : "en cola";
+      },
+      { timeout: 90_000, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe("active");
+  await page.reload();
+  await expect(
+    page.getByRole("region", { name: "Publicación" }).getByRole("status"),
+  ).toContainText("1 publicado.");
 
   const summary = page.getByRole("region", { name: "Publicación" });
   await expect(summary.getByRole("status")).toContainText("1 pendiente: 1 con precio inválido.");

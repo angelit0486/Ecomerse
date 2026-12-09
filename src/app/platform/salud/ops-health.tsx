@@ -51,7 +51,14 @@ function OpsBody({ snapshot }: { snapshot: OpsSnapshot }) {
     ["Avisos de pago sin procesar", snapshot.payment_events.unprocessed],
     ["Avisos de pago con error", snapshot.payment_events.processing_failed],
     ["Pagos pendientes de más de 30 min", snapshot.payments.pending_over_30m],
-    ["Pagos sin comisión real (30 días)", snapshot.payments.payments_without_real_fee],
+    [
+      "Pagos sin comisión real, tiendas con la función encendida (30 días)",
+      snapshot.payments.payments_without_real_fee,
+    ],
+    [
+      "Pagos sin comisión real, todas las tiendas (30 días)",
+      snapshot.payments.succeeded_payments_30d_without_real_fee,
+    ],
   ];
   return (
     <div className="space-y-4">

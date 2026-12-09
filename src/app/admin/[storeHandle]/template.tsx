@@ -5,6 +5,7 @@ import { getStoreContextForPage } from "@/server/auth/store-context-page";
 import { callRpc } from "@/server/db/rpc";
 import { createLogger } from "@/server/observability/logger";
 import { createSupabaseServerClient } from "@/server/supabase/server";
+import { errorFields } from "@/server/observability/errors";
 
 const log = createLogger();
 
@@ -25,7 +26,7 @@ export default async function StoreTemplate({ children }: { children: ReactNode 
       await callRpc(supabase, "support_log_page_view", {
         p_grant_id: ctx.supportGrantId,
         p_path: path,
-      }).catch((error: unknown) => log.error("support.page_view_failed", { err: error }));
+      }).catch((error: unknown) => log.error("support.page_view_failed", errorFields(error)));
     }
   }
   return children;

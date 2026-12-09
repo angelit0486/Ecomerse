@@ -37,6 +37,21 @@ export async function recordHeartbeat(
   }
 }
 
+/**
+ * Latido del ejecutor de jobs (MM-014 A.3): una corrida que dejó jobs muertos
+ * no fue «ok» (`jobs_dead`); una que solo reintentó sí lo fue, pero lo dice
+ * (`jobs_retried`) para no confundirla con una corrida limpia.
+ */
+export function runnerHeartbeat(result: {
+  claimed: number;
+  retried: number;
+  dead: number;
+}): HeartbeatResult {
+  if (result.dead > 0) return { ok: false, errorCode: "jobs_dead", count: result.claimed };
+  if (result.retried > 0) return { ok: true, errorCode: "jobs_retried", count: result.claimed };
+  return { ok: true, count: result.claimed };
+}
+
 /** Una línea al final de cada corrida, igual en todas las tareas (MM-012 B2). */
 export type RunCounters = {
   task: string;

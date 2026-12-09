@@ -8,6 +8,7 @@ import { handleMercadoPagoWebhook } from "@/server/payments/mercadopago-webhook"
 import type { StripeProvider } from "@/server/payments/stripe";
 import { handleStripeWebhook } from "@/server/payments/webhook";
 import { seal } from "@/server/security/secret-box";
+import { fetchStoreText } from "@/server/notifications/store-texts-db";
 import { createWebhookHandlers } from "@/server/webhooks/handlers";
 
 import { sqlRecorder } from "../../../tests/support/sql-recorder";
@@ -226,6 +227,16 @@ describe("barrido de secretos en los logs (MM-012 B3)", () => {
       error_code: "http_500",
       delivery_id: "d1",
     });
+  });
+
+  it("textos de la tienda para correos: un fallo de la base no filtra el mensaje (MM-014 A.5)", async () => {
+    const { lines, log } = spyLogger();
+    const { db } = sqlRecorder(() => {
+      throw poisoned();
+    });
+    await expect(fetchStoreText(db, PAYMENT, "order_created", log)).resolves.toBeNull();
+    expectClean(lines);
+    expect(lines.join("\n")).toContain('"error_code":"XX000"');
   });
 
   it("retención: un fallo de la base no filtra el mensaje", async () => {

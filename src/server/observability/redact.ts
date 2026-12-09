@@ -71,7 +71,9 @@ function redactInner(value: unknown, depth: number, seen: WeakSet<object>): unkn
         name: value.name,
         message: redactString(value.message),
         ...(typeof code === "string" ? { code } : {}),
-        ...(value.stack ? { stack: redactString(value.stack) } : {}),
+        // MM-014 A.5: de la pila solo el primer marco (dónde pasó). La primera
+        // línea repite el mensaje y los demás marcos no aportan al diagnóstico.
+        ...(firstFrame(value.stack) ? { stack: redactString(firstFrame(value.stack)!) } : {}),
       };
     }
     if (value instanceof Date) return value.toISOString();
@@ -90,4 +92,13 @@ function redactInner(value: unknown, depth: number, seen: WeakSet<object>): unkn
     return out;
   }
   return undefined;
+}
+
+function firstFrame(stack: string | undefined): string | null {
+  if (!stack) return null;
+  const frame = stack
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line.startsWith("at "));
+  return frame ?? null;
 }

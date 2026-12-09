@@ -13,6 +13,10 @@ import type { NormalizedPayment } from "./provider";
  * MM-012 A.2: si el pago no trae la comisión (Stripe la consulta aparte), se
  * pide con `lookup` solo cuando el pago quedó `succeeded`; `lookup` tampoco
  * puede romper nada (sus errores se tragan aquí también).
+ *
+ * MM-014 A.2: antes de `lookup` se pregunta a la base si la tienda tiene
+ * `real_payment_fees` encendido. Apagado (lo normal en tiendas nuevas), no se
+ * consulta al proveedor; si no se puede leer el interruptor, tampoco.
  */
 export async function recordProcessorFee(
   db: Sql,
@@ -28,6 +32,15 @@ export async function recordProcessorFee(
   if (input.payment.status !== "succeeded" || !input.storeId) return;
   let fee = input.payment.processorFee ?? null;
   if (!fee && input.lookup) {
+    if (!(await realFeesEnabled(db, input.storeId))) {
+      log.info("payments.processor_fee.skipped", {
+        provider: input.source,
+        store_id: input.storeId,
+        payment_id: input.paymentId,
+        status: "feature_off",
+      });
+      return;
+    }
     try {
       fee = await input.lookup();
     } catch {
@@ -60,5 +73,16 @@ export async function recordProcessorFee(
       payment_id: input.paymentId,
       code: (error as { code?: string } | null)?.code ?? "unknown",
     });
+  }
+}
+
+/** `real_payment_fees` de la tienda; ante cualquier error, `false` (no consultar). */
+async function realFeesEnabled(db: Sql, storeId: string): Promise<boolean> {
+  try {
+    const rows = await db<{ enabled: boolean }[]>`
+      select system.store_feature_enabled('real_payment_fees', ${storeId}) as enabled`;
+    return rows?.[0]?.enabled === true;
+  } catch {
+    return false;
   }
 }

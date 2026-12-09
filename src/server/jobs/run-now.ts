@@ -1,5 +1,5 @@
 import { errorFields } from "@/server/observability/errors";
-import { recordHeartbeat } from "@/server/observability/heartbeat";
+import { recordHeartbeat, runnerHeartbeat } from "@/server/observability/heartbeat";
 import { evaluateOpsAlerts } from "@/server/observability/ops-alerts";
 import "server-only";
 
@@ -42,7 +42,7 @@ export async function runQueuedJobs(log: Logger): Promise<RunJobsResult> {
     skipped: result.deferred,
     duration_ms: Date.now() - started,
   });
-  await recordHeartbeat(db, "jobs.runner", { ok: true, count: result.claimed });
+  await recordHeartbeat(db, "jobs.runner", runnerHeartbeat(result));
   await evaluateOpsAlerts(db, log);
   return result;
 }

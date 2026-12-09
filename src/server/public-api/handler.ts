@@ -6,6 +6,7 @@ import type { Sql } from "@/server/db/role-clients";
 import { workerDb } from "@/server/db/role-clients";
 import { serverEnv } from "@/server/env";
 import { log } from "@/server/observability/logger";
+import { withCorrelation } from "@/server/observability/correlation";
 import { requestIdFrom } from "@/server/observability/request-id";
 
 import { authenticateApiKey } from "./auth";
@@ -81,6 +82,18 @@ export async function handleApiRequest(
   deps: ApiRouteDeps = {},
 ): Promise<Response> {
   const requestId = requestIdFrom(request.headers);
+  // MM-014 A.4: todas las líneas de esta solicitud llevan su request_id como
+  // correlation_id. La respuesta y su encabezado no cambian.
+  return withCorrelation(requestId, () => serveApiRequest(request, scope, run, deps, requestId));
+}
+
+async function serveApiRequest(
+  request: Request,
+  scope: ApiScope,
+  run: (db: Sql, keyId: string) => Promise<unknown>,
+  deps: ApiRouteDeps,
+  requestId: string,
+): Promise<Response> {
   try {
     const db = deps.db ?? workerDb();
     const ipHash = deps.ipHash ?? requestIpHash(request.headers, serverEnv().ORDER_LINK_SECRET);

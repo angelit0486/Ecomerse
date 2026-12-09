@@ -21,6 +21,7 @@ import { findRedirect } from "@/server/storefront/redirects";
 import { resolveHost } from "@/server/storefront/resolve-host";
 import { signStoreRoute, STORE_ROUTE_HEADER } from "@/server/storefront/route-signature";
 import { refreshSupabaseSession } from "@/server/supabase/proxy-session";
+import { errorFields } from "@/server/observability/errors";
 
 /**
  * Proxy (Next.js 16; antes "middleware"):
@@ -110,7 +111,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   try {
     resolution = await resolveHost(host);
   } catch (error) {
-    log.error("storefront.resolve_host_failed", { request_id: requestId, err: error });
+    log.error("storefront.resolve_host_failed", { request_id: requestId, ...errorFields(error) });
     return finish(unavailable());
   }
 
@@ -183,7 +184,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
             return finish(NextResponse.redirect(location, 301));
           }
         } catch (error) {
-          log.error("storefront.redirects_failed", { request_id: requestId, err: error });
+          log.error("storefront.redirects_failed", {
+            request_id: requestId,
+            ...errorFields(error),
+          });
         }
       }
       if (decision.preview) requestHeaders.set("x-store-preview", "1");

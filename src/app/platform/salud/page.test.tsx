@@ -111,7 +111,11 @@ function snapshot(over: Record<string, unknown> = {}) {
     },
     webhook_deliveries: { pending: 2, failed: 0, dead: 0, oldest_overdue_seconds: null },
     payment_events: { unprocessed: 0, processing_failed: 0, oldest_unprocessed_seconds: null },
-    payments: { pending_over_30m: 0, payments_without_real_fee: 4 },
+    payments: {
+      pending_over_30m: 0,
+      payments_without_real_fee: 4,
+      succeeded_payments_30d_without_real_fee: 9,
+    },
     heartbeats: [
       {
         task: "jobs.runner",
@@ -135,7 +139,9 @@ describe("salud: tarjeta Operación (MM-012 B4)", () => {
     expect(page).toContain("Todos los chequeos están en orden.");
     expect(page).toContain("Ejecutor de trabajos");
     expect(page).toContain("hace 2 min");
-    expect(page).toContain("Pagos sin comisión real (30 días)");
+    expect(page).toContain("Pagos sin comisión real, tiendas con la función encendida (30 días)");
+    // MM-014 A.6: el segundo contador, sin filtrar por el interruptor.
+    expect(page).toContain("Pagos sin comisión real, todas las tiendas (30 días)");
   });
 
   it("sin datos todavía: lo dice en lugar de dejar la tarjeta vacía", async () => {

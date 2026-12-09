@@ -82,6 +82,19 @@ describe("redact", () => {
     expect(String(out.stack)).not.toContain("ana@example.com");
   });
 
+  it("de la pila solo deja el primer marco, sin el mensaje (MM-014)", () => {
+    const error = new Error("token secreto-mm14 de ana@example.com");
+    error.stack = [
+      "Error: token secreto-mm14 de ana@example.com",
+      "    at sendMail (/app/mail.ts:10:5)",
+      "    at handler (/app/route.ts:3:1)",
+    ].join("\n");
+    const out = redact(error) as Record<string, unknown>;
+    expect(out.stack).toBe("at sendMail (/app/mail.ts:10:5)");
+    const noFrames = Object.assign(new Error("x"), { stack: "Error: x" });
+    expect((redact(noFrames) as Record<string, unknown>).stack).toBeUndefined();
+  });
+
   it("tolera referencias circulares, profundidad excesiva y arreglos grandes", () => {
     const a: Record<string, unknown> = { name: "a" };
     a.self = a;

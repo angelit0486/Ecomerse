@@ -68,9 +68,9 @@ select is((select last_count from system.ops_heartbeats where task = 'data.reten
 select system.ops_heartbeat('data.retention', false, 'http_500', null);
 select is((select last_error_code from system.ops_heartbeats where task = 'data.retention'), 'http_500',
           'un código válido se guarda tal cual');
-select system.ops_heartbeat('data.retention', true, 'ignorado', 1);
+select system.ops_heartbeat('data.retention', true, null, 1);
 select is((select last_error_code from system.ops_heartbeats where task = 'data.retention'), null,
-          'un ok limpia el código de error');
+          'un ok sin código limpia el código de error');
 delete from system.ops_heartbeats;
 
 -- ------------------------------------------------ 3. Reglas de ops_health
@@ -139,7 +139,8 @@ select tests.fx('store_b'), tests.fx('order_b2'), id, 'fake', 100, 'MXN', 'pago-
   from public.payment_accounts where store_id = tests.fx('store_b');
 select is(pg_temp.st('payments.pending'), 'degraded:payments_pending_2h', 'pago pendiente de hace 2 h: degraded');
 
-select is(pg_temp.st('heartbeat.data.retention'), 'degraded:heartbeat_missing', 'tarea diaria sin latido: degraded');
+-- MM-014 A.1: recién instalado, sin latido todavía es ok (periodo de gracia; ver 172).
+select is(pg_temp.st('heartbeat.data.retention'), 'ok:heartbeat_pending', 'tarea diaria sin latido, recién instalado: ok');
 select system.ops_heartbeat('data.retention', true, null, 1);
 select is(pg_temp.st('heartbeat.data.retention'), 'ok:ok', 'tarea diaria con ok reciente: ok');
 update system.ops_heartbeats set last_ok_at = now() - interval '37 hours' where task = 'data.retention';

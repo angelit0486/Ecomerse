@@ -23,6 +23,23 @@ function capture() {
   return { log, lines };
 }
 
+/** Base doble: el interruptor responde `flag` (o falla); lo demás, `impl`. */
+function flagDb(flag: boolean | "error", impl: () => Promise<unknown> = async () => [{ r: true }]) {
+  const calls: unknown[][] = [];
+  const db = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    const text = strings.join("?");
+    calls.push([text, ...values]);
+    if (text.includes("system.store_feature_enabled")) {
+      return flag === "error"
+        ? Promise.reject(Object.assign(new Error("db"), { code: "08006" }))
+        : Promise.resolve([{ enabled: flag }]);
+    }
+    return impl();
+  }) as unknown as Sql;
+  const writes = () => calls.filter((c) => String(c[0]).includes("system.record_payment_fee"));
+  return { db, calls, writes };
+}
+
 const paid = {
   status: "succeeded" as const,
   processorFee: { amount: 1891, currency: "MXN" },
@@ -85,7 +102,7 @@ describe("recordProcessorFee (MM-008)", () => {
 
 describe("recordProcessorFee con consulta aparte (MM-012 A.2)", () => {
   it("pago aprobado sin comisión: la pide con lookup y la guarda", async () => {
-    const { db, calls } = fakeDb(async () => [{ r: true }]);
+    const { db, writes } = flagDb(true);
     const { log } = capture();
     const lookup = vi.fn(async () => ({ amount: 777, currency: "MXN" }));
     await recordProcessorFee(db, log, {
@@ -96,13 +113,13 @@ describe("recordProcessorFee con consulta aparte (MM-012 A.2)", () => {
       lookup,
     });
     expect(lookup).toHaveBeenCalledTimes(1);
-    expect(calls[0]!.slice(1)).toEqual([STORE, PAYMENT, 777, "MXN", "stripe"]);
+    expect(writes()[0]!.slice(1)).toEqual([STORE, PAYMENT, 777, "MXN", "stripe"]);
   });
 
   it.each(["pending", "failed", "expired"] as const)(
     "pago %s: no consulta la comisión",
     async (status) => {
-      const { db, calls } = fakeDb(async () => [{ r: true }]);
+      const { db, calls } = flagDb(true);
       const { log } = capture();
       const lookup = vi.fn(async () => ({ amount: 777, currency: "MXN" }));
       await recordProcessorFee(db, log, {
@@ -124,7 +141,7 @@ describe("recordProcessorFee con consulta aparte (MM-012 A.2)", () => {
       },
       async () => null,
     ]) {
-      const { db, calls } = fakeDb(async () => [{ r: true }]);
+      const { db, writes } = flagDb(true);
       const { log, lines } = capture();
       await expect(
         recordProcessorFee(db, log, {
@@ -135,8 +152,62 @@ describe("recordProcessorFee con consulta aparte (MM-012 A.2)", () => {
           lookup,
         }),
       ).resolves.toBeUndefined();
-      expect(calls).toHaveLength(0);
+      expect(writes()).toHaveLength(0);
       expect(JSON.stringify(lines)).not.toContain("secreto");
     }
+  });
+});
+
+describe("recordProcessorFee solo consulta con real_payment_fees (MM-014 A.2)", () => {
+  const input = (lookup: () => Promise<{ amount: number; currency: string } | null>) => ({
+    storeId: STORE,
+    paymentId: PAYMENT,
+    source: "stripe" as const,
+    payment: { status: "succeeded" as const, processorFee: null },
+    lookup,
+  });
+
+  it("interruptor apagado: no consulta al proveedor y lo dice con status feature_off", async () => {
+    const { db, writes } = flagDb(false);
+    const { log, lines } = capture();
+    const lookup = vi.fn(async () => ({ amount: 777, currency: "MXN" }));
+    await recordProcessorFee(db, log, input(lookup));
+    expect(lookup).not.toHaveBeenCalled();
+    expect(writes()).toHaveLength(0);
+    expect(lines.map((l) => JSON.parse(String(l)) as unknown)).toContainEqual(
+      expect.objectContaining({ msg: "payments.processor_fee.skipped", status: "feature_off" }),
+    );
+  });
+
+  it("interruptor encendido: consulta una vez", async () => {
+    const { db, calls } = flagDb(true);
+    const { log } = capture();
+    const lookup = vi.fn(async () => ({ amount: 777, currency: "MXN" }));
+    await recordProcessorFee(db, log, input(lookup));
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(calls[0]!.slice(1)).toEqual([STORE]);
+  });
+
+  it("si no se puede leer el interruptor, no consulta ni lanza", async () => {
+    const { db, writes } = flagDb("error");
+    const { log } = capture();
+    const lookup = vi.fn(async () => ({ amount: 777, currency: "MXN" }));
+    await expect(recordProcessorFee(db, log, input(lookup))).resolves.toBeUndefined();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("con la comisión ya en el pago (Mercado Pago) no pregunta el interruptor", async () => {
+    const { db, calls } = flagDb(false);
+    const { log } = capture();
+    await recordProcessorFee(db, log, {
+      storeId: STORE,
+      paymentId: PAYMENT,
+      source: "mercadopago",
+      payment: paid,
+    });
+    expect(calls.map((c) => String(c[0]))).toEqual([
+      expect.stringContaining("system.record_payment_fee"),
+    ]);
   });
 });

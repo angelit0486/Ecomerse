@@ -272,3 +272,24 @@ describe("paginación", () => {
     expect(parsePage(u("?cursor=1"))).toBeNull();
   });
 });
+
+describe("correlación (MM-014 A.4)", () => {
+  it("todo lo que corre en la solicitud lleva su request_id como correlation_id", async () => {
+    const { currentCorrelation } = await import("@/server/observability/correlation");
+    let seen: unknown;
+    const res = await handleApiRequest(
+      new Request("https://app.example/api/v1/orders", {
+        headers: { authorization: `Bearer ${KEY.key}`, "x-request-id": "0190a0d0-0000-7000-8000-00000000c014" },
+      }),
+      "orders:read",
+      async () => {
+        seen = currentCorrelation();
+        return { data: [] };
+      },
+      { db: db("ok"), ipHash: IP },
+    );
+    expect(res.status).toBe(200);
+    expect(seen).toEqual({ correlation_id: "0190a0d0-0000-7000-8000-00000000c014" });
+    expect(currentCorrelation()).toBeUndefined();
+  });
+});
