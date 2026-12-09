@@ -272,7 +272,7 @@ export function renderReport(steps) {
     const ok = checks.every((c) => c.ok);
     allOk &&= ok;
     lines.push(
-      `## ${mark(ok)} ${s.pr ? `#${s.pr}` : "base"} · \`${s.rama}\`${s.base ? ` → \`${s.base}\`` : ""}`,
+      `## ${mark(ok)} ${s.pr ? `#${s.pr}` : s.base ? "rama actual" : "base"} · \`${s.rama}\`${s.base ? ` → \`${s.base}\`` : ""}`,
       "",
     );
     const added = s.estatico?.added ?? [];
