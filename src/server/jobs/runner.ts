@@ -1,3 +1,5 @@
+import { withCorrelation } from "@/server/observability/correlation";
+import { errorFields } from "@/server/observability/errors";
 import type { Logger } from "@/server/observability/logger";
 import { redactString } from "@/server/observability/redact";
 
@@ -57,8 +59,13 @@ export async function runJobs(options: RunJobsOptions): Promise<RunJobsResult> {
         continue;
       }
 
+      // MM-012 B3: cada job se correlaciona por su id; si nació de otro evento
+      // (`origin_event_id` o `event_id` en el payload) se registra también.
+      const origin = job.payload.origin_event_id ?? job.payload.event_id;
       try {
-        await handler(job, { log: jobLog, deadline: hardDeadline });
+        await withCorrelation(job.id, () => handler(job, { log: jobLog, deadline: hardDeadline }), {
+          origin_event_id: typeof origin === "string" ? origin : null,
+        });
         await store.complete(job.id, workerId);
         result.succeeded += 1;
       } catch (error) {
@@ -77,7 +84,13 @@ export async function runJobs(options: RunJobsOptions): Promise<RunJobsResult> {
         const status = await store.fail(job.id, workerId, message, permanent);
         if (status === "dead") result.dead += 1;
         else result.retried += 1;
-        jobLog.warn("Job fallido", { attempt: job.attempts, status, error });
+        jobLog.warn("Job fallido", { attempt: job.attempts, status, ...errorFields(error) });
+        jobLog.warn(status === "dead" ? "jobs.job.dead" : "jobs.job.failed", {
+          job_id: job.id,
+          attempt: job.attempts,
+          status,
+          ...errorFields(error),
+        });
       }
     }
   }

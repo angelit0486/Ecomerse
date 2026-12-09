@@ -210,32 +210,39 @@ export class StripeApi {
     return this.request("POST", `/v1/checkout/sessions/${sessionId}/expire`, { account });
   }
 
-  async retrieveSession(account: string, sessionId: string): Promise<StripeSession> {
+  /** Sesión para aplicar el pago: solo `payment_intent` (MM-012: sin la comisión). */
+  retrieveSession(account: string, sessionId: string): Promise<StripeSession> {
     if (!/^cs_[A-Za-z0-9_]{8,255}$/.test(sessionId)) throw new AppError("validation_failed");
-    const path = `/v1/checkout/sessions/${sessionId}`;
+    return this.request<StripeSession>("GET", `/v1/checkout/sessions/${sessionId}`, {
+      account,
+      params: { expand: ["payment_intent"] },
+    });
+  }
+
+  /**
+   * Comisión real del cargo (MM-008), en una consulta APARTE de la que aplica el
+   * pago (MM-012 A.2): `payment_intent.latest_charge.balance_transaction`.
+   * Nunca lanza: ante cualquier error (4xx, 429, 5xx, red) devuelve `null` y el
+   * pago se queda con la comisión estimada.
+   */
+  async retrieveProcessorFee(
+    account: string,
+    sessionId: string,
+  ): Promise<{ amount: number; currency: string } | null> {
     try {
-      return await this.request<StripeSession>("GET", path, {
-        account,
-        // MM-008: la comisión real vive en el movimiento de saldo del cargo.
-        params: { expand: ["payment_intent.latest_charge.balance_transaction"] },
-      });
+      if (!/^cs_[A-Za-z0-9_]{8,255}$/.test(sessionId)) return null;
+      const session = await this.request<StripeSession>(
+        "GET",
+        `/v1/checkout/sessions/${sessionId}`,
+        { account, params: { expand: ["payment_intent.latest_charge.balance_transaction"] } },
+      );
+      return stripeProcessorFee(session);
     } catch (error) {
-      // MM-010: si Stripe rechaza la expansión (4xx: permiso de la cuenta conectada,
-      // expansión no admitida), la comisión no puede impedir que se aplique el
-      // pago: una sola vez sin `balance_transaction` (comisión null → estimada).
-      // Red, 5xx y 429 siguen el camino de siempre (reintento del aviso).
-      if (
-        !(error instanceof StripeHttpError) ||
-        error.httpStatus < 400 ||
-        error.httpStatus >= 500 ||
-        error.httpStatus === 429
-      )
-        throw error;
-      log.warn("payments.stripe_fee_expand_rejected", { status: error.httpStatus });
-      return this.request<StripeSession>("GET", path, {
-        account,
-        params: { expand: ["payment_intent"] },
+      log.warn("payments.processor_fee.failed", {
+        provider: "stripe",
+        error_code: error instanceof StripeHttpError ? `http_${error.httpStatus}` : "lookup_failed",
       });
+      return null;
     }
   }
 }
@@ -319,6 +326,11 @@ export const STRIPE_PAYMENT_EVENTS = new Set([
 export interface StripeProvider extends PaymentProvider {
   api: StripeApi;
   fetchSession(account: PaymentAccountCredentials, sessionId: string): Promise<NormalizedPayment>;
+  /** Comisión real en una consulta aparte; nunca lanza (`null` si no se pudo). */
+  fetchProcessorFee(
+    account: PaymentAccountCredentials,
+    sessionId: string,
+  ): Promise<{ amount: number; currency: string } | null>;
   refund(input: {
     account: PaymentAccountCredentials;
     providerPaymentId: string;
@@ -428,6 +440,13 @@ export function createStripeProvider(cfg: StripeConfig): StripeProvider {
     },
     fetchSession(account, sessionId) {
       return api.retrieveSession(stripeAccountId(account), sessionId).then(normalizeSession);
+    },
+    async fetchProcessorFee(account, sessionId) {
+      try {
+        return await api.retrieveProcessorFee(stripeAccountId(account), sessionId);
+      } catch {
+        return null; // stripeAccountId sin cuenta conectada: sin comisión real.
+      }
     },
     async refund(input) {
       const account = stripeAccountId(input.account);

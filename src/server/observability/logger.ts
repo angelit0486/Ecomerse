@@ -1,3 +1,4 @@
+import { currentCorrelation } from "./correlation";
 import { redact, redactString } from "./redact";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
@@ -33,10 +34,14 @@ export function createLogger(options: LoggerOptions = {}): Logger {
 
   const write = (lineLevel: LogLevel, message: string, fields?: LogFields) => {
     if (LEVEL_ORDER[lineLevel] < LEVEL_ORDER[level]) return;
+    // MM-012 B3: el identificador de correlación del contexto, si lo hay. Los
+    // campos explícitos de la línea lo pueden sobrescribir.
+    const correlation = currentCorrelation();
     const record = {
       ts: now().toISOString(),
       level: lineLevel,
       msg: redactString(message),
+      ...(correlation ?? {}),
       ...(redact(base) as LogFields),
       ...(fields ? (redact(fields) as LogFields) : {}),
     };

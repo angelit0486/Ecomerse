@@ -1,3 +1,6 @@
+import { errorFields } from "@/server/observability/errors";
+import { withCorrelation } from "@/server/observability/correlation";
+import { recordHeartbeat } from "@/server/observability/heartbeat";
 import type { Sql } from "@/server/db/role-clients";
 import type { Logger } from "@/server/observability/logger";
 
@@ -119,42 +122,50 @@ export async function handleStripeWebhook(deps: {
     select system.record_payment_event(${account.id}, ${verified.eventId}, ${verified.type},
                                        ${verified.signedAt}, ${db.json(sanitize(deps.rawBody) as never)}) as r`;
   const event = rec!.r;
-  if (event.processed) return { status: 200, body: { received: true, outcome: "duplicate" } };
+  const connectedAccount = verified.account;
+  // MM-012 B3: todo lo que sigue se correlaciona por el id del evento guardado.
+  return withCorrelation(event.id, async (): Promise<WebhookResult> => {
+    log.info("payments.webhook.received", {
+      provider: "stripe",
+      event_id: event.id,
+      status: event.processed ? "duplicate" : "new",
+    });
+    if (event.processed) return { status: 200, body: { received: true, outcome: "duplicate" } };
 
-  try {
-    if (verified.type === "account.application.deauthorized") {
-      // La tienda retiró el acceso de la plataforma en Stripe: deja de ofrecer tarjeta.
-      await db`select system.stripe_mark_deauthorized(${verified.account})`;
-      await db`select system.finish_payment_event(${event.id}, null)`;
-      return { status: 200, body: { received: true, outcome: "account_deauthorized" } };
-    }
-    if (verified.type === "account.updated") {
-      // Estado de la cuenta conectada: se re-consulta a Stripe (fuente de verdad).
-      await syncStripeAccount({ db, api: provider.api }, verified.account);
-      await db`select system.finish_payment_event(${event.id}, null)`;
-      return { status: 200, body: { received: true, outcome: "account_synced" } };
-    }
-    if (!STRIPE_PAYMENT_EVENTS.has(verified.type) || !verified.checkoutId) {
-      await db`select system.finish_payment_event(${event.id}, null)`;
-      return { status: 200, body: { received: true, outcome: "ignored" } };
-    }
-    const reference =
-      verified.reference && UUID_RE.test(verified.reference) ? verified.reference : null;
-    const [found] = await db<{ p: PaymentRef | null }[]>`
+    try {
+      if (verified.type === "account.application.deauthorized") {
+        // La tienda retiró el acceso de la plataforma en Stripe: deja de ofrecer tarjeta.
+        await db`select system.stripe_mark_deauthorized(${connectedAccount})`;
+        await db`select system.finish_payment_event(${event.id}, null)`;
+        return { status: 200, body: { received: true, outcome: "account_deauthorized" } };
+      }
+      if (verified.type === "account.updated") {
+        // Estado de la cuenta conectada: se re-consulta a Stripe (fuente de verdad).
+        await syncStripeAccount({ db, api: provider.api }, connectedAccount);
+        await db`select system.finish_payment_event(${event.id}, null)`;
+        return { status: 200, body: { received: true, outcome: "account_synced" } };
+      }
+      if (!STRIPE_PAYMENT_EVENTS.has(verified.type) || !verified.checkoutId) {
+        await db`select system.finish_payment_event(${event.id}, null)`;
+        return { status: 200, body: { received: true, outcome: "ignored" } };
+      }
+      const reference =
+        verified.reference && UUID_RE.test(verified.reference) ? verified.reference : null;
+      const [found] = await db<{ p: PaymentRef | null }[]>`
       select system.payment_for_provider_ref(${account.id}, ${verified.checkoutId}, ${reference}) as p`;
-    const payment = found?.p;
-    if (!payment) {
-      // Sesión que no es de esta cuenta o de un intento desconocido: se registra y no se aplica.
-      await db`select system.finish_payment_event(${event.id}, 'payment_not_found')`;
-      await db`select system.record_security_event('payment.webhook_unknown_payment', 'warning', null,
+      const payment = found?.p;
+      if (!payment) {
+        // Sesión que no es de esta cuenta o de un intento desconocido: se registra y no se aplica.
+        await db`select system.finish_payment_event(${event.id}, 'payment_not_found')`;
+        await db`select system.record_security_event('payment.webhook_unknown_payment', 'warning', null,
                                                   ${account.store_id}, null, null, null, ${db.json({ event: verified.eventId })})`;
-      return { status: 200, body: { received: true, outcome: "unknown_payment" } };
-    }
-    const normalized: NormalizedPayment = await provider.fetchSession(
-      { ...credentials(payment.account), storeId: payment.store_id },
-      verified.checkoutId,
-    );
-    const [applied] = await db<{ r: { outcome: string } }[]>`
+        return { status: 200, body: { received: true, outcome: "unknown_payment" } };
+      }
+      const normalized: NormalizedPayment = await provider.fetchSession(
+        { ...credentials(payment.account), storeId: payment.store_id },
+        verified.checkoutId,
+      );
+      const [applied] = await db<{ r: { outcome: string } }[]>`
       select system.apply_payment_status(${payment.id}, ${db.json({
         status: normalized.status,
         amount: normalized.amount,
@@ -165,21 +176,36 @@ export async function handleStripeWebhook(deps: {
         failure_code: normalized.failureCode ?? null,
         reversal: normalized.reversal ?? null,
       })}) as r`;
-    await recordProcessorFee(db, log, {
-      storeId: payment.store_id,
-      paymentId: payment.id,
-      source: "stripe",
-      payment: normalized,
-    });
-    await db`select system.finish_payment_event(${event.id}, null)`;
-    return { status: 200, body: { received: true, outcome: applied!.r.outcome } };
-  } catch (error) {
-    log.error("payment.webhook_failed", { event_id: verified.eventId, err: error });
-    await db`select system.finish_payment_event(${event.id}, 'processing_failed')`.catch(
-      () => undefined,
-    );
-    return { status: 500, body: { received: false } };
-  }
+      log.info("payments.applied", {
+        provider: "stripe",
+        store_id: payment.store_id,
+        payment_id: payment.id,
+        order_id: payment.order_id,
+        status: applied!.r.outcome,
+      });
+      // MM-012 A.2: la comisión se consulta aparte, después de aplicar el pago.
+      const creds = { ...credentials(payment.account), storeId: payment.store_id };
+      await recordProcessorFee(db, log, {
+        storeId: payment.store_id,
+        paymentId: payment.id,
+        source: "stripe",
+        payment: normalized,
+        lookup: () => provider.fetchProcessorFee(creds, verified.checkoutId!),
+      });
+      await db`select system.finish_payment_event(${event.id}, null)`;
+      return { status: 200, body: { received: true, outcome: applied!.r.outcome } };
+    } catch (error) {
+      log.error("payment.webhook_failed", {
+        provider: "stripe",
+        event_id: event.id,
+        ...errorFields(error),
+      });
+      await db`select system.finish_payment_event(${event.id}, 'processing_failed')`.catch(
+        () => undefined,
+      );
+      return { status: 500, body: { received: false } };
+    }
+  });
 }
 
 /** Reconciliación (§18.5): re-consulta intentos abiertos y aplica su estado. */
@@ -192,7 +218,9 @@ export async function reconcilePayments(deps: {
     { payment_id: string; account: PaymentRef["account"]; provider_checkout_id: string }[]
   >`
     select * from system.payments_to_reconcile(100)`;
+  const started = Date.now();
   let applied = 0;
+  let failed = 0;
   for (const row of rows) {
     if (row.account.provider !== "stripe") continue; // Mercado Pago: reconcileMercadoPagoPayments.
     try {
@@ -215,11 +243,27 @@ export async function reconcilePayments(deps: {
         paymentId: row.payment_id,
         source: "stripe",
         payment: n,
+        lookup: () =>
+          deps.provider.fetchProcessorFee(credentials(row.account), row.provider_checkout_id),
       });
       applied += 1;
     } catch (error) {
-      deps.log.warn("payment.reconcile_failed", { payment_id: row.payment_id, err: error });
+      failed += 1;
+      deps.log.warn("payment.reconcile_failed", {
+        provider: "stripe",
+        payment_id: row.payment_id,
+        ...errorFields(error),
+      });
     }
   }
+  const counters = {
+    task: "payments.reconcile",
+    processed: applied,
+    failed,
+    skipped: rows.length - applied - failed,
+    duration_ms: Date.now() - started,
+  };
+  deps.log.info("maintenance.task.completed", { ...counters, provider: "stripe" });
+  await recordHeartbeat(deps.db, "payments.reconcile", { ok: true, count: applied });
   return applied;
 }

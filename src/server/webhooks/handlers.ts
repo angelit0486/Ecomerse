@@ -1,6 +1,8 @@
 import type { Sql } from "@/server/db/role-clients";
 import type { JobHandler } from "@/server/jobs/types";
 import { PermanentJobError } from "@/server/jobs/types";
+import { withCorrelation } from "@/server/observability/correlation";
+import { recordHeartbeat } from "@/server/observability/heartbeat";
 import { openWithAny } from "@/server/security/secret-box";
 
 import {
@@ -49,17 +51,40 @@ export function createWebhookHandlers(deps: WebhookDeliveryDeps): Array<[string,
       // intentos) y la base reprograma la entrega y su job en 15 minutos.
       log.warn("webhooks.disabled_missing_key", { missing: "PAYMENT_CREDENTIALS_KEY" });
       await deps.db`select system.webhook_delivery_postpone(${deliveryId}::uuid)`;
+      log.info("webhooks.delivery.postponed", {
+        delivery_id: deliveryId,
+        error_code: "missing_key",
+      });
       return;
     }
     const [row] = await deps.db<{ claimed: Claimed | null }[]>`
       select system.webhook_delivery_claim(${deliveryId}::uuid) as claimed`;
     const claimed = row?.claimed ?? null;
     if (!claimed) return; // ya entregada, apagada o todavía no toca.
+    // MM-012 B3: la entrega se correlaciona por el id del evento (el mismo que
+    // recibe el destino en X-Pruva-Event-Id). Sin latido si no había nada.
+    const keys = deps.keys;
+    await withCorrelation(claimed.event_id, () => deliverClaimed(claimed, keys, job.id, log));
+  };
 
+  const deliverClaimed = async (
+    claimed: Claimed,
+    keys: NonNullable<WebhookDeliveryDeps["keys"]>,
+    jobId: string,
+    log: Parameters<JobHandler>[1]["log"],
+  ) => {
+    const started = (deps.now ?? Date.now)();
+    log.info("webhooks.delivery.attempted", {
+      store_id: claimed.store_id,
+      delivery_id: claimed.delivery_id,
+      event_id: claimed.event_id,
+      job_id: jobId,
+      attempt: claimed.attempts,
+    });
     let result: WebhookSendResult;
     let secret: string | null = null;
     try {
-      secret = openWithAny(deps.keys, claimed.secret_ciphertext, claimed.endpoint_id).plaintext;
+      secret = openWithAny(keys, claimed.secret_ciphertext, claimed.endpoint_id).plaintext;
     } catch {
       result = { ok: false, status: null, error: "secret_unreadable", blocked: true };
     }
@@ -91,6 +116,18 @@ export function createWebhookHandlers(deps: WebhookDeliveryDeps): Array<[string,
       response_status: final.status,
       ...(final.ok ? {} : { error: final.error }),
     });
+    const outcome =
+      done?.status === "delivered" ? "delivered" : done?.status === "dead" ? "dead" : "failed";
+    log[outcome === "delivered" ? "info" : "warn"](`webhooks.delivery.${outcome}`, {
+      store_id: claimed.store_id,
+      delivery_id: claimed.delivery_id,
+      event_id: claimed.event_id,
+      status: done?.status ?? null,
+      attempt: claimed.attempts,
+      duration_ms: (deps.now ?? Date.now)() - started,
+      ...(final.ok ? {} : { error_code: final.error }),
+    });
+    await recordHeartbeat(deps.db, "webhooks.deliver", { ok: true, count: 1 });
   };
   return [["webhook.deliver", deliver]];
 }

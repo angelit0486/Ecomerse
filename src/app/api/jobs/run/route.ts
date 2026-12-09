@@ -1,3 +1,4 @@
+import { errorFields } from "@/server/observability/errors";
 import { workerDb } from "@/server/db/role-clients";
 import { serverEnv } from "@/server/env";
 import { AppError, errorResponse } from "@/server/errors";
@@ -51,7 +52,7 @@ async function handle(request: Request): Promise<Response> {
     reqLog.info("Runner de jobs completado", { method: auth.method, ...result });
     return Response.json({ ok: true, data: result }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
-    reqLog.error("Fallo del runner de jobs", { error });
+    reqLog.error("Fallo del runner de jobs", errorFields(error));
     return errorResponse(error, requestId);
   }
 }

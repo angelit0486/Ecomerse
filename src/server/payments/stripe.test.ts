@@ -204,36 +204,63 @@ describe("comisión real de la sesión (MM-008)", () => {
       null,
     );
   });
-  it("pide a Stripe el cargo y su movimiento de saldo", async () => {
-    const fetchImpl = vi.fn(async () => json({ ...paid, payment_intent: "pi_1" }));
+  it("aplicar el pago solo pide `payment_intent`; la comisión va en otra consulta (MM-012)", async () => {
+    const fetchImpl = vi.fn(async (url: string) =>
+      decodeURIComponent(url).includes("balance_transaction")
+        ? json({
+            ...paid,
+            payment_intent: {
+              id: "pi_1",
+              status: "succeeded",
+              latest_charge: { balance_transaction: { fee: 1891, currency: "mxn" } },
+            },
+          })
+        : json({ ...paid, payment_intent: { id: "pi_1", status: "succeeded" } }),
+    );
     const api = new StripeApi({ secretKey: "x", fetchImpl } as never);
     await api.retrieveSession(ACCOUNT, "cs_test_000000001");
-    const [url] = fetchImpl.mock.calls[0] as unknown as [string];
-    expect(decodeURIComponent(url)).toContain(
+    const first = decodeURIComponent((fetchImpl.mock.calls[0] as unknown as [string])[0]);
+    expect(first).toContain("expand[0]=payment_intent");
+    expect(first).not.toContain("balance_transaction");
+    await expect(api.retrieveProcessorFee(ACCOUNT, "cs_test_000000001")).resolves.toEqual({
+      amount: 1891,
+      currency: "MXN",
+    });
+    expect(decodeURIComponent((fetchImpl.mock.calls[1] as unknown as [string])[0])).toContain(
       "expand[0]=payment_intent.latest_charge.balance_transaction",
     );
   });
-  it("si Stripe rechaza la expansión (4xx), reintenta una vez sin ella y el pago se aplica (MM-010)", async () => {
-    const fetchImpl = vi.fn(async (url: string) =>
-      decodeURIComponent(url).includes("balance_transaction")
-        ? json({ error: { type: "invalid_request_error" } }, 403)
-        : json({ ...paid, payment_intent: { id: "pi_1", status: "succeeded" } }),
-    );
-    const provider = createStripeProvider({
-      secretKey: "x",
-      webhookSecret: SECRET,
-      fetchImpl: fetchImpl as never,
+  it.each([403, 400, 429, 500, 503])(
+    "la consulta de la comisión con %i devuelve null, una sola vez, y no toca el pago (MM-012)",
+    async (status) => {
+      const fetchImpl = vi.fn(async (url: string) =>
+        decodeURIComponent(url).includes("balance_transaction")
+          ? json({ error: { type: "invalid_request_error" } }, status)
+          : json({ ...paid, payment_intent: { id: "pi_1", status: "succeeded" } }),
+      );
+      const provider = createStripeProvider({
+        secretKey: "x",
+        webhookSecret: SECRET,
+        fetchImpl: fetchImpl as never,
+      });
+      const n = await provider.fetchSession(input.account, "cs_test_000000001");
+      expect(n.status).toBe("succeeded");
+      expect(n.processorFee).toBeNull();
+      await expect(
+        provider.fetchProcessorFee(input.account, "cs_test_000000001"),
+      ).resolves.toBeNull();
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    },
+  );
+  it("un error de red en la comisión devuelve null sin lanzar (MM-012)", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError("fetch failed");
     });
-    const n = await provider.fetchSession(input.account, "cs_test_000000001");
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(decodeURIComponent((fetchImpl.mock.calls[1] as unknown as [string])[0])).not.toContain(
-      "balance_transaction",
-    );
-    expect(n.status).toBe("succeeded");
-    expect(n.processorFee).toBeNull();
+    const api = new StripeApi({ secretKey: "x", fetchImpl } as never);
+    await expect(api.retrieveProcessorFee(ACCOUNT, "cs_test_000000001")).resolves.toBeNull();
   });
   it.each([500, 503, 429])(
-    "con %i no reintenta sin la expansión: sigue el camino de siempre",
+    "aplicar el pago con %i sigue el camino de siempre (reintento del aviso)",
     async (status) => {
       const fetchImpl = vi.fn(async () => json({}, status));
       const api = new StripeApi({ secretKey: "x", fetchImpl } as never);
@@ -243,7 +270,7 @@ describe("comisión real de la sesión (MM-008)", () => {
       expect(fetchImpl).toHaveBeenCalledTimes(1);
     },
   );
-  it("un error de red tampoco reintenta sin la expansión", async () => {
+  it("un error de red al aplicar el pago sigue el camino de siempre", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("fetch failed");
     });

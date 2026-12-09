@@ -1,3 +1,6 @@
+import { errorFields } from "@/server/observability/errors";
+import { recordHeartbeat } from "@/server/observability/heartbeat";
+import { evaluateOpsAlerts } from "@/server/observability/ops-alerts";
 import "server-only";
 
 import { after } from "next/server";
@@ -16,7 +19,8 @@ import { createPostgresJobStore } from "./store";
  */
 export async function runQueuedJobs(log: Logger): Promise<RunJobsResult> {
   const workerId = `${process.env.VERCEL_REGION ?? "local"}:${crypto.randomUUID()}`;
-  return runJobs({
+  const started = Date.now();
+  const result = await runJobs({
     store: createPostgresJobStore(workerDb()),
     registry: jobRegistry,
     workerId,
@@ -28,6 +32,19 @@ export async function runQueuedJobs(log: Logger): Promise<RunJobsResult> {
     // pesado (≤ 15 s con el timeout de sharp) no arrastra a otros (Gate F3).
     batchSize: 1,
   });
+  // MM-012 B2/B4: latido del runner, línea de contadores y alertas (como mucho
+  // cada 15 min, lo decide la base). Nada de esto cambia el resultado.
+  const db = workerDb();
+  log.info("jobs.run.completed", {
+    task: "jobs.runner",
+    processed: result.succeeded,
+    failed: result.retried + result.dead,
+    skipped: result.deferred,
+    duration_ms: Date.now() - started,
+  });
+  await recordHeartbeat(db, "jobs.runner", { ok: true, count: result.claimed });
+  await evaluateOpsAlerts(db, log);
+  return result;
 }
 
 /**
@@ -45,7 +62,7 @@ export function processQueueSoon(reason: string): void {
     // vencer pedidos sin pagar y conciliar pagos también avanza con la actividad.
     if (maintenanceDue(Date.now())) {
       await workerDb()`select system.enqueue_maintenance()`.catch((error: unknown) =>
-        log.warn("No se pudo encolar el mantenimiento", { error }),
+        log.warn("No se pudo encolar el mantenimiento", errorFields(error)),
       );
     }
     try {
@@ -53,7 +70,7 @@ export function processQueueSoon(reason: string): void {
       log.info("Cola procesada tras la acción", { ...result });
     } catch (error) {
       // El cron sigue como respaldo: el trabajo queda en la cola.
-      log.warn("No se pudo procesar la cola tras la acción", { error });
+      log.warn("No se pudo procesar la cola tras la acción", errorFields(error));
     }
   });
 }

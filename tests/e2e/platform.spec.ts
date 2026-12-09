@@ -235,6 +235,66 @@ test("salud: soporte ve los problemas con qué hacer, sin datos privados (F1.6)"
   await expectNoSeriousA11yViolations(page);
 });
 
+test("salud: Operación muestra chequeos degradados y en falla solo a la plataforma (MM-012)", async ({
+  page,
+  browser,
+}) => {
+  const email = `pops-${run}@platform.test`;
+  await admin`insert into public.platform_staff (user_id, role)
+              values (${await createAuthUser(email)}, 'platform_admin')`;
+  // Degradado: un trabajo muerto reciente. En falla: la purga diaria sin éxito en 73 h
+  // (se restaura al final: la base del stack es compartida).
+  await admin`insert into system.jobs (type, payload, status, attempts, max_attempts, last_error, finished_at)
+              values ('order.paid', '{}', 'dead', 8, 8, 'x', now())`;
+  const [before] = await admin<{ last_ok_at: Date | null; last_run_at: Date; runs: number }[]>`
+    select last_ok_at, last_run_at, runs::int as runs from system.ops_heartbeats where task = 'webhooks.purge'`;
+  await admin`insert into system.ops_heartbeats (task, last_run_at, last_ok_at, runs)
+              values ('webhooks.purge', now(), now() - interval '73 hours', 1)
+              on conflict (task) do update set last_ok_at = excluded.last_ok_at`;
+  try {
+    await loginNewStaff(page, email);
+    await page.goto("/platform/salud");
+    const ops = page.getByRole("region", { name: "Operación" });
+    await expect(ops).toBeVisible();
+    await expect(ops.locator('[data-check="jobs.dead"]')).toContainText("Revisar");
+    await expect(ops.locator('[data-check="heartbeat.webhooks.purge"]')).toContainText("Falla");
+    await expect(ops.getByText("La tarea diaria no ha terminado bien en 72 horas.")).toBeVisible();
+    await expect(ops.getByText(/chequeos necesitan revisión/)).toBeVisible();
+    await expect(ops.getByText("Conteos de toda la plataforma")).toBeVisible();
+    await expectNoSeriousA11yViolations(page);
+
+    // Alguien fuera de la plataforma (la dueña de una tienda) no ve la consola.
+    const tenantEmail = `tenant-ops-${run}@example.test`;
+    await createTenant(`o${run}`, await createAuthUser(tenantEmail));
+    const other = await browser.newPage();
+    await loginNewStaff(other, tenantEmail);
+    expect((await other.goto("/platform/salud"))?.status()).toBe(404);
+    await other.close();
+  } finally {
+    if (before) {
+      await admin`update system.ops_heartbeats
+                     set last_ok_at = ${before.last_ok_at}, last_run_at = ${before.last_run_at}, runs = ${before.runs}
+                   where task = 'webhooks.purge'`;
+    } else {
+      await admin`delete from system.ops_heartbeats where task = 'webhooks.purge'`;
+    }
+  }
+});
+
+test("salud: soporte de plataforma ve el aviso de Operación, no el detalle (MM-012)", async ({
+  page,
+}) => {
+  const email = `psoporte-ops-${run}@platform.test`;
+  await admin`insert into public.platform_staff (user_id, role)
+              values (${await createAuthUser(email)}, 'platform_support')`;
+  await loginNewStaff(page, email);
+  await page.goto("/platform/salud");
+  const ops = page.getByRole("region", { name: "Operación" });
+  await expect(
+    ops.getByText("El detalle de la operación lo ven dueño y administración de la plataforma."),
+  ).toBeVisible();
+});
+
 test("métricas: administración ve ventas, suscripciones y el periodo (F4)", async ({ page }) => {
   const email = `pmetricas-${run}@platform.test`;
   await admin`insert into public.platform_staff (user_id, role)

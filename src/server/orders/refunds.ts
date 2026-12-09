@@ -1,3 +1,4 @@
+import { errorFields } from "@/server/observability/errors";
 import type { Sql } from "@/server/db/role-clients";
 import type { JobHandler } from "@/server/jobs/types";
 import { PermanentJobError } from "@/server/jobs/types";
@@ -137,7 +138,10 @@ export async function reconcileRefunds(
       });
       if (outcome !== "pending") settled += 1;
     } catch (error) {
-      deps.log.warn("No se pudo reconciliar un reembolso", { refund_id: row.refund_id, error });
+      deps.log.warn("No se pudo reconciliar un reembolso", {
+        refund_id: row.refund_id,
+        ...errorFields(error),
+      });
     }
   }
   return settled;

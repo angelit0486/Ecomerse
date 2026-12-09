@@ -1,3 +1,4 @@
+import { errorFields } from "@/server/observability/errors";
 import { stripeBilling, handleBillingWebhook } from "@/server/billing/stripe-billing";
 import { workerDb } from "@/server/db/role-clients";
 import { serverEnv } from "@/server/env";
@@ -37,7 +38,7 @@ export async function POST(request: Request): Promise<Response> {
     // Stripe reintenta ante un 500; el evento es idempotente en la base.
     log.error("webhooks.billing_stripe_failed", {
       request_id: requestIdFrom(request.headers),
-      error: error instanceof Error ? error.message : String(error),
+      ...errorFields(error),
     });
     return Response.json({ received: false }, { status: 500 });
   }

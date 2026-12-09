@@ -86,6 +86,10 @@ MANIFEST=(
   "20261214000100_plan_features.sql d596cb2875cf102896963efc063f66edc391198baef91789b3a1dbdfc4b1db4b"
   # MM-011: la reprogramación de entregas sin clave respeta public_api y el destino activo.
   "20261215000100_webhook_postpone_fix.sql 2b731c8a718f260d87703bbdd46d6eda7752fd95ab1b201c0c842c6eac26586c"
+  # MM-012: las funciones por plan nacen apagadas en tiendas nuevas.
+  "20261216000100_plan_features_new_stores.sql 116b2f011f22766877a6aefbc89dfb498556569702846df146af058236be0178"
+  # MM-012: latidos, salud operativa, resumen de la plataforma y alertas.
+  "20261216000200_ops_observability.sql 0d77cd96c811b000ff4f34c556792804d4224230b4a676df6afcf401faeb7b55"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh
@@ -154,7 +158,7 @@ done
 
 echo "▸ 4. Verificación posterior (las mismas consultas del runbook, §5)"
 check() { [ "$(q -c "$2")" = "$3" ] && ok "$1" || fail "$1 (esperado $3, obtenido $(q -c "$2"))"; }
-check "versión final" "select public.app_schema_version()" "20261215000100"
+check "versión final" "select public.app_schema_version()" "20261216000200"
 check "1209-0100: store_profit_settings y order_shipping_costs con RLS forzado" "select bool_and(relrowsecurity and relforcerowsecurity) from pg_class where oid in ('public.store_profit_settings'::regclass, 'public.order_shipping_costs'::regclass)" "t"
 check "1117-0600 (transferencia): place_order aparta 24 horas con pago manual" "select prosrc ~ 'when v_provider = ''manual'' then 24 \* 60' from pg_proc where oid = 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)'::regprocedure" "t"
 check "1117-0600 (transferencia): place_order sigue solo para storefront_gateway" "select has_function_privilege('storefront_gateway', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('anon', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('authenticated', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute')" "t"

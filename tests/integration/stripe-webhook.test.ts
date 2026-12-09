@@ -130,7 +130,7 @@ beforeAll(async () => {
     insert into public.product_variants (store_id, product_id, sku, price, option_signature, requires_shipping)
     values (${storeId}, ${p!.id}, ${`ST-${run}`}, 10000, '', false) returning id`;
   variantId = v!.id;
-  await admin`select app.apply_inventory_movement(${storeId}, l.id, 'initial', 20, 0)
+  await admin`select app.apply_inventory_movement(${storeId}, l.id, 'initial', 40, 0)
                 from public.inventory_levels l where l.variant_id = ${variantId}`;
   const [a] = await admin<{ id: string }[]>`
     insert into public.payment_accounts (store_id, provider, status, display_name, public_config)
@@ -249,43 +249,47 @@ describe("comisión real del procesador (MM-008)", () => {
     expect(await feeOf(o.paymentId)).toBe(777);
   });
 
-  it("MM-010: si Stripe rechaza la expansión de la comisión (4xx), el pago se aplica sin comisión", async () => {
-    const rejecting = createStripeProvider({
-      secretKey: "sk_test_integration000", // gitleaks:allow (valor ficticio de prueba)
-      webhookSecret: SECRET,
-      apiBase: "https://stripe.test",
-      fetchImpl: (async (url: string) => {
-        if (decodeURIComponent(url).includes("balance_transaction")) {
-          return new Response(JSON.stringify({ error: { type: "invalid_request_error" } }), {
-            status: 403,
-          });
-        }
-        // Sin esa expansión, Stripe devuelve el cargo como id (sin movimiento de saldo).
-        const id = new URL(url).pathname.split("/").pop()!;
-        const s = structuredClone(sessions.get(id)!) as {
-          payment_intent: { latest_charge: unknown };
-        };
-        s.payment_intent.latest_charge = "ch_sin_expandir";
-        return new Response(JSON.stringify(s), { status: 200 });
-      }) as unknown as typeof fetch,
-    });
-    const o = await order();
-    paidWithFee(o.checkoutId);
-    const t = Math.floor(Date.now() / 1000);
-    const body = event(o.checkoutId);
-    const sig = createHmac("sha256", SECRET).update(`${t}.${body}`).digest("hex");
-    const r = await handleStripeWebhook({
-      db: worker,
-      provider: rejecting,
-      headers: new Headers({ "stripe-signature": `t=${t},v1=${sig}` }),
-      rawBody: body,
-      now: new Date(),
-      log,
-    });
-    expect(r).toMatchObject({ status: 200, body: { outcome: "paid" } });
-    expect((await state(o.orderId)).payment_status).toBe("paid");
-    expect(await feeOf(o.paymentId)).toBeNull();
-  });
+  it.each([403, 429, 503, 0])(
+    "MM-012: la comisión va en una consulta aparte; si falla (%i, 0 = red), el pago se aplica sin comisión",
+    async (status) => {
+      const rejecting = createStripeProvider({
+        secretKey: "sk_test_integration000", // gitleaks:allow (valor ficticio de prueba)
+        webhookSecret: SECRET,
+        apiBase: "https://stripe.test",
+        fetchImpl: (async (url: string) => {
+          if (decodeURIComponent(url).includes("balance_transaction")) {
+            if (status === 0) throw new TypeError("fetch failed");
+            return new Response(JSON.stringify({ error: { type: "invalid_request_error" } }), {
+              status,
+            });
+          }
+          // Sin esa expansión, Stripe devuelve el cargo como id (sin movimiento de saldo).
+          const id = new URL(url).pathname.split("/").pop()!;
+          const s = structuredClone(sessions.get(id)!) as {
+            payment_intent: { latest_charge: unknown };
+          };
+          s.payment_intent.latest_charge = "ch_sin_expandir";
+          return new Response(JSON.stringify(s), { status: 200 });
+        }) as unknown as typeof fetch,
+      });
+      const o = await order();
+      paidWithFee(o.checkoutId);
+      const t = Math.floor(Date.now() / 1000);
+      const body = event(o.checkoutId);
+      const sig = createHmac("sha256", SECRET).update(`${t}.${body}`).digest("hex");
+      const r = await handleStripeWebhook({
+        db: worker,
+        provider: rejecting,
+        headers: new Headers({ "stripe-signature": `t=${t},v1=${sig}` }),
+        rawBody: body,
+        now: new Date(),
+        log,
+      });
+      expect(r).toMatchObject({ status: 200, body: { outcome: "paid" } });
+      expect((await state(o.orderId)).payment_status).toBe("paid");
+      expect(await feeOf(o.paymentId)).toBeNull();
+    },
+  );
 
   it("si registrar la comisión falla, el pago se aplica igual", async () => {
     const o = await order();

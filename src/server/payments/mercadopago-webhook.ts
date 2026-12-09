@@ -1,3 +1,6 @@
+import { errorFields } from "@/server/observability/errors";
+import { withCorrelation } from "@/server/observability/correlation";
+import { recordHeartbeat } from "@/server/observability/heartbeat";
 import type { Sql } from "@/server/db/role-clients";
 import type { Logger } from "@/server/observability/logger";
 
@@ -62,7 +65,7 @@ export async function requestPendingNotice(
   try {
     await db`select system.request_payment_pending_notice(${paymentId}, ${n.method})`;
   } catch (error) {
-    log.warn("payment.pending_notice_failed", { payment_id: paymentId, err: error });
+    log.warn("payment.pending_notice_failed", { payment_id: paymentId, ...errorFields(error) });
   }
 }
 
@@ -113,49 +116,67 @@ export async function handleMercadoPagoWebhook(deps: {
     select system.record_payment_event(${account.id}, ${verified.eventId}, ${verified.type},
                                        ${verified.signedAt}, ${db.json(sanitize(deps.rawBody) as never)}) as r`;
   const event = rec!.r;
-  if (event.processed) return { status: 200, body: { received: true, outcome: "duplicate" } };
-
-  try {
-    if (!verified.providerPaymentId) {
-      await db`select system.finish_payment_event(${event.id}, null)`;
-      return { status: 200, body: { received: true, outcome: "ignored" } };
-    }
-    // Con la llave de ESA cuenta (la del comercio, ADR-041): otra cuenta no ve el cobro.
-    const payment = await provider.fetchPayment(verified.providerPaymentId, {
-      id: account.id,
+  // MM-012 B3: todo lo que sigue se correlaciona por el id del evento guardado.
+  return withCorrelation(event.id, async (): Promise<WebhookResult> => {
+    log.info("payments.webhook.received", {
       provider: "mercadopago",
-      mode: account.mode === "live" ? "live" : "test",
-      publicConfig: { mp_user_id: verified.account },
-      storeId: account.store_id,
+      event_id: event.id,
+      status: event.processed ? "duplicate" : "new",
     });
-    const reference = UUID_RE.test(payment.externalReference) ? payment.externalReference : null;
-    const [found] = await db<{ p: { id: string } | null }[]>`
+    if (event.processed) return { status: 200, body: { received: true, outcome: "duplicate" } };
+
+    try {
+      if (!verified.providerPaymentId) {
+        await db`select system.finish_payment_event(${event.id}, null)`;
+        return { status: 200, body: { received: true, outcome: "ignored" } };
+      }
+      // Con la llave de ESA cuenta (la del comercio, ADR-041): otra cuenta no ve el cobro.
+      const payment = await provider.fetchPayment(verified.providerPaymentId, {
+        id: account.id,
+        provider: "mercadopago",
+        mode: account.mode === "live" ? "live" : "test",
+        publicConfig: { mp_user_id: verified.account },
+        storeId: account.store_id,
+      });
+      const reference = UUID_RE.test(payment.externalReference) ? payment.externalReference : null;
+      const [found] = await db<{ p: { id: string } | null }[]>`
       select system.payment_for_provider_ref(${account.id}, null, ${reference}) as p`;
-    if (!found?.p || (payment.collectorId && payment.collectorId !== verified.account)) {
-      // Cobro de otra cuenta o de un intento desconocido: se registra y no se aplica.
-      await db`select system.finish_payment_event(${event.id}, 'payment_not_found')`;
-      await db`select system.record_security_event('payment.webhook_unknown_payment', 'warning', null,
+      if (!found?.p || (payment.collectorId && payment.collectorId !== verified.account)) {
+        // Cobro de otra cuenta o de un intento desconocido: se registra y no se aplica.
+        await db`select system.finish_payment_event(${event.id}, 'payment_not_found')`;
+        await db`select system.record_security_event('payment.webhook_unknown_payment', 'warning', null,
                                                   ${account.store_id}, null, null, null, ${db.json({ event: verified.eventId })})`;
-      return { status: 200, body: { received: true, outcome: "unknown_payment" } };
-    }
-    const [applied] = await db<{ r: { outcome: string } }[]>`
+        return { status: 200, body: { received: true, outcome: "unknown_payment" } };
+      }
+      const [applied] = await db<{ r: { outcome: string } }[]>`
       select system.apply_mercadopago_payment(${found.p.id}, ${db.json(toRpc(payment))}) as r`;
-    await recordProcessorFee(db, log, {
-      storeId: account.store_id,
-      paymentId: found.p.id,
-      source: "mercadopago",
-      payment,
-    });
-    await requestPendingNotice(db, found.p.id, payment, log);
-    await db`select system.finish_payment_event(${event.id}, null)`;
-    return { status: 200, body: { received: true, outcome: applied!.r.outcome } };
-  } catch (error) {
-    log.error("payment.webhook_failed", { event_id: verified.eventId, err: error });
-    await db`select system.finish_payment_event(${event.id}, 'processing_failed')`.catch(
-      () => undefined,
-    );
-    return { status: 500, body: { received: false } };
-  }
+      log.info("payments.applied", {
+        provider: "mercadopago",
+        store_id: account.store_id,
+        payment_id: found.p.id,
+        status: applied!.r.outcome,
+      });
+      await recordProcessorFee(db, log, {
+        storeId: account.store_id,
+        paymentId: found.p.id,
+        source: "mercadopago",
+        payment,
+      });
+      await requestPendingNotice(db, found.p.id, payment, log);
+      await db`select system.finish_payment_event(${event.id}, null)`;
+      return { status: 200, body: { received: true, outcome: applied!.r.outcome } };
+    } catch (error) {
+      log.error("payment.webhook_failed", {
+        provider: "mercadopago",
+        event_id: event.id,
+        ...errorFields(error),
+      });
+      await db`select system.finish_payment_event(${event.id}, 'processing_failed')`.catch(
+        () => undefined,
+      );
+      return { status: 500, body: { received: false } };
+    }
+  });
 }
 
 /** Reconciliación (§18.5) de los intentos de Mercado Pago: búsqueda por referencia. */
@@ -178,7 +199,9 @@ export async function reconcileMercadoPagoPayments(deps: {
     }[]
   >`
     select payment_id, account from system.payments_to_reconcile(100)`;
+  const started = Date.now();
   let applied = 0;
+  let failed = 0;
   for (const row of rows) {
     if (row.account.provider !== "mercadopago") continue;
     try {
@@ -200,8 +223,22 @@ export async function reconcileMercadoPagoPayments(deps: {
       await requestPendingNotice(deps.db, row.payment_id, n, deps.log);
       applied += 1;
     } catch (error) {
-      deps.log.warn("payment.reconcile_failed", { payment_id: row.payment_id, err: error });
+      failed += 1;
+      deps.log.warn("payment.reconcile_failed", {
+        provider: "mercadopago",
+        payment_id: row.payment_id,
+        ...errorFields(error),
+      });
     }
   }
+  const counters = {
+    task: "payments.reconcile",
+    processed: applied,
+    failed,
+    skipped: rows.length - applied - failed,
+    duration_ms: Date.now() - started,
+  };
+  deps.log.info("maintenance.task.completed", { ...counters, provider: "mercadopago" });
+  await recordHeartbeat(deps.db, "payments.reconcile", { ok: true, count: applied });
   return applied;
 }
