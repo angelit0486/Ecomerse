@@ -213,6 +213,46 @@ describe("comisión real de la sesión (MM-008)", () => {
       "expand[0]=payment_intent.latest_charge.balance_transaction",
     );
   });
+  it("si Stripe rechaza la expansión (4xx), reintenta una vez sin ella y el pago se aplica (MM-010)", async () => {
+    const fetchImpl = vi.fn(async (url: string) =>
+      decodeURIComponent(url).includes("balance_transaction")
+        ? json({ error: { type: "invalid_request_error" } }, 403)
+        : json({ ...paid, payment_intent: { id: "pi_1", status: "succeeded" } }),
+    );
+    const provider = createStripeProvider({
+      secretKey: "x",
+      webhookSecret: SECRET,
+      fetchImpl: fetchImpl as never,
+    });
+    const n = await provider.fetchSession(input.account, "cs_test_000000001");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(decodeURIComponent((fetchImpl.mock.calls[1] as unknown as [string])[0])).not.toContain(
+      "balance_transaction",
+    );
+    expect(n.status).toBe("succeeded");
+    expect(n.processorFee).toBeNull();
+  });
+  it.each([500, 503, 429])(
+    "con %i no reintenta sin la expansión: sigue el camino de siempre",
+    async (status) => {
+      const fetchImpl = vi.fn(async () => json({}, status));
+      const api = new StripeApi({ secretKey: "x", fetchImpl } as never);
+      await expect(api.retrieveSession(ACCOUNT, "cs_test_000000001")).rejects.toMatchObject({
+        httpStatus: status,
+      });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("un error de red tampoco reintenta sin la expansión", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const api = new StripeApi({ secretKey: "x", fetchImpl } as never);
+    await expect(api.retrieveSession(ACCOUNT, "cs_test_000000001")).rejects.toMatchObject({
+      code: "provider_error",
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("adaptador Stripe Connect", () => {

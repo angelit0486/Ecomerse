@@ -47,6 +47,7 @@ export default async function FeaturesPage({ params }: Props) {
               where={f.where}
               enabled={f.enabled}
               locked={f.locked}
+              planRequired={f.plan_required === true}
               canEdit={canEdit}
             />
           ))}

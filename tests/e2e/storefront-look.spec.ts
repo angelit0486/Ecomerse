@@ -232,6 +232,32 @@ test("nocturno: la franja de la hora de corte no mueve la página al cargar (CLS
   }
 });
 
+test("nocturno: la franja reserva su alto con el reloj fijo en el corte y con otra fuente (CLS)", async ({
+  page,
+}) => {
+  // MM-010. El servidor dibuja con su hora real y el navegador con la fija: en al
+  // menos una de las dos horas cambia el estado (con reloj ↔ sin reloj), que antes
+  // medía 41 px contra 37. La de madrugada (dos dígitos) es la que en CI pasaba a
+  // dos renglones al cargar la fuente: aquí se fuerza el segundo renglón con un
+  // texto más ancho y la franja debe medir lo mismo.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const at of ["2026-11-21T17:00:00Z", "2026-11-16T10:53:00Z"]) {
+    await page.clock.setFixedTime(new Date(at)); // sábado 10:00 / lunes 3:53 en Hermosillo
+    await page.addInitScript(recordShifts);
+    await page.goto(url(nocturno, "/"), { waitUntil: "networkidle" });
+    const strip = page.locator(".sf-cutoff");
+    await expect(strip).toBeVisible();
+    await page.waitForTimeout(1_200);
+    const before = (await strip.boundingBox())!.height;
+    // Fuente más ancha (la CSP no deja inyectar hojas de estilo; el CSSOM sí).
+    await strip.locator("p").evaluate((p: HTMLElement) => (p.style.letterSpacing = ".14em"));
+    await page.waitForTimeout(300);
+    expect((await strip.boundingBox())!.height, `alto de la franja (${at})`).toBe(before);
+    const { cls, shifts } = await page.evaluate(readShifts);
+    expect(cls, `CLS con el reloj en ${at}; saltos:\n${shifts.join("\n")}`).toBeLessThan(0.05);
+  }
+});
+
 test("nocturno: al agregar se abre el carrito lateral; «base» conserva su aviso", async ({
   page,
 }) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { PLAN_LOST_MESSAGE, PLAN_REQUIRED_MESSAGE, planState } from "@/lib/features/store-features";
 import { Button } from "@/ui/primitives/button";
 import { useSafeActionState } from "@/ui/use-safe-action-state";
 
@@ -15,6 +16,7 @@ export function FeatureToggle({
   where,
   enabled,
   locked,
+  planRequired = false,
   canEdit,
 }: {
   storeHandle: string;
@@ -24,6 +26,8 @@ export function FeatureToggle({
   where: string;
   enabled: boolean;
   locked: boolean;
+  /** MM-010: la función se vende por plan y la organización no la tiene. */
+  planRequired?: boolean;
   canEdit: boolean;
 }) {
   const [state, action, pending] = useSafeActionState<FormState, FormData>(
@@ -31,6 +35,7 @@ export function FeatureToggle({
     {},
   );
   const id = `feature-${featureKey}`;
+  const plan = planState({ enabled, plan_required: planRequired });
   return (
     <form
       action={action}
@@ -60,6 +65,10 @@ export function FeatureToggle({
           La plataforma administra esta función por ahora (mantenimiento o una revisión de tu
           tienda). Si necesitas cambiarla, escríbenos.
         </p>
+      ) : plan === "blocked" ? (
+        <p className="text-sm text-fg-muted" data-plan="required">
+          {PLAN_REQUIRED_MESSAGE}
+        </p>
       ) : canEdit ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" variant={enabled ? "secondary" : "primary"} loading={pending}>
@@ -67,6 +76,11 @@ export function FeatureToggle({
           </Button>
           <FormFeedback state={state} />
         </div>
+      ) : null}
+      {plan === "lost" ? (
+        <p className="text-sm text-fg-muted" data-plan="lost">
+          {PLAN_LOST_MESSAGE}
+        </p>
       ) : null}
     </form>
   );

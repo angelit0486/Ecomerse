@@ -248,13 +248,42 @@ describe("comisión real del procesador (MM-008)", () => {
     expect(await feeOf(o.paymentId)).toBeNull();
   });
 
+  it("lista vacía primero (aún sin calcular), con comisión después: se registra la segunda (MM-010)", async () => {
+    const o = await order();
+    const id = charge(o.paymentId, "approved", { fee_details: [] });
+    expect((await deliver(id)).body.outcome).toBe("paid");
+    // `[]` no es una comisión de 0: el pago sigue con la estimada.
+    expect(await feeOf(o.paymentId)).toBeNull();
+    payments.set(id, {
+      ...payments.get(id)!,
+      fee_details: [
+        { type: "mercadopago_fee", fee_payer: "collector", amount: 3.9 },
+        { type: "application_fee", fee_payer: "collector", amount: 1 },
+      ],
+    });
+    expect((await deliver(id)).status).toBe(200);
+    // Solo la comisión del procesador; `application_fee` no entra.
+    expect(await feeOf(o.paymentId)).toBe(390);
+  });
+
+  it("solo renglones del comprador: no se registra comisión", async () => {
+    const o = await order();
+    const id = charge(o.paymentId, "approved", {
+      fee_details: [{ type: "financing_fee", fee_payer: "payer", amount: 50 }],
+    });
+    expect((await deliver(id)).body.outcome).toBe("paid");
+    expect(await feeOf(o.paymentId)).toBeNull();
+  });
+
   it("la reconciliación también la guarda", async () => {
     const o = await order();
     await admin.begin(async (sql) => {
       await sql`set local session_replication_role = replica`;
       await sql`update public.payments set created_at = now() - interval '20 minutes' where id = ${o.paymentId}`;
     });
-    charge(o.paymentId, "approved", { fee_details: [{ fee_payer: "collector", amount: 3.2 }] });
+    charge(o.paymentId, "approved", {
+      fee_details: [{ type: "mercadopago_fee", fee_payer: "collector", amount: 3.2 }],
+    });
     await reconcileMercadoPagoPayments({ db: worker, provider, log });
     expect((await state(o.orderId)).payment_status).toBe("paid");
     expect(await feeOf(o.paymentId)).toBe(320);

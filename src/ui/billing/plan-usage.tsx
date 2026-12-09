@@ -1,6 +1,7 @@
 import {
   FEATURE_KEYS,
   FEATURE_LABELS,
+  FEATURE_UNLOCKS,
   LIMIT_KEYS,
   LIMIT_LABELS,
   MEASURED_KEYS,
@@ -91,6 +92,7 @@ export function PlanUsage({
               >
                 <span className="sr-only">{on ? "Incluida: " : "No incluida: "}</span>
                 {FEATURE_LABELS[key]}
+                {FEATURE_UNLOCKS[key] ? ` (${FEATURE_UNLOCKS[key]})` : null}
               </li>
             );
           })}

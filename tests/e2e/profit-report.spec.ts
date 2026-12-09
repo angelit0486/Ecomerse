@@ -7,6 +7,7 @@ import {
   createAuthUser,
   createTenant,
   expectNoSeriousA11yViolations,
+  grantPlanFeatures,
   loginNewStaff,
   uniq,
 } from "./support";
@@ -35,6 +36,7 @@ async function asOwner<T>(work: (sql: typeof admin) => Promise<T>): Promise<T> {
 test.beforeAll(async () => {
   ownerId = await createAuthUser(ownerEmail);
   tenant = await createTenant(`ut${run}`, ownerId);
+  await grantPlanFeatures(tenant.storeId);
   await admin`update public.stores set status = 'active', launched_at = now(), tax_rate_bps = 0
                where id = ${tenant.storeId}`;
   const [p] = await admin<{ id: string }[]>`

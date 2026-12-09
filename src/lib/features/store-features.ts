@@ -119,6 +119,28 @@ export interface StoreFeatureRow {
   key: string;
   enabled: boolean;
   locked: boolean;
+  /**
+   * MM-010: la función se vende por plan y la organización no la tiene. Opcional:
+   * una base anterior a 20261214000100 no la manda (se toma como `false`).
+   */
+  plan_required?: boolean;
+}
+
+/** MM-010: textos de una función que el plan no incluye. */
+export const PLAN_REQUIRED_MESSAGE = "Tu plan no la incluye. Pídela a tu asesor o cambia de plan.";
+export const PLAN_LOST_MESSAGE =
+  "Tu plan ya no la incluye. Se apagará en el próximo ajuste diario.";
+
+/**
+ * Qué decir de una función según el plan: `blocked` (no se puede encender: sin
+ * interruptor), `lost` (sigue encendida pero el plan ya no la cubre; el ajuste
+ * diario la apaga) o `null` (normal).
+ */
+export function planState(
+  row: Pick<StoreFeatureRow, "enabled" | "plan_required">,
+): "blocked" | "lost" | null {
+  if (!row.plan_required) return null;
+  return row.enabled ? "lost" : "blocked";
 }
 
 /** Solo las que tienen texto, en el orden de la lista de arriba. */

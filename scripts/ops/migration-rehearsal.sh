@@ -82,6 +82,8 @@ MANIFEST=(
   "20261213000100_public_api_fixes.sql 1f1343c890687e7dbfd22e9db3027bc816766af22b5ec985a9b9d6cdde187870"
   # MM-009: utilidad por canal (una función de lectura; interruptor apagado).
   "20261213000200_profit_by_channel.sql c7ce82312aec1239761fc3b1a1c940c9ba47488f1ee1e833b76e678d970a4ff2"
+  # MM-010: funciones por plan (liga 3 interruptores a entitlements; congela el estado actual).
+  "20261214000100_plan_features.sql d596cb2875cf102896963efc063f66edc391198baef91789b3a1dbdfc4b1db4b"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh
@@ -150,7 +152,7 @@ done
 
 echo "▸ 4. Verificación posterior (las mismas consultas del runbook, §5)"
 check() { [ "$(q -c "$2")" = "$3" ] && ok "$1" || fail "$1 (esperado $3, obtenido $(q -c "$2"))"; }
-check "versión final" "select public.app_schema_version()" "20261213000200"
+check "versión final" "select public.app_schema_version()" "20261214000100"
 check "1209-0100: store_profit_settings y order_shipping_costs con RLS forzado" "select bool_and(relrowsecurity and relforcerowsecurity) from pg_class where oid in ('public.store_profit_settings'::regclass, 'public.order_shipping_costs'::regclass)" "t"
 check "1117-0600 (transferencia): place_order aparta 24 horas con pago manual" "select prosrc ~ 'when v_provider = ''manual'' then 24 \* 60' from pg_proc where oid = 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)'::regprocedure" "t"
 check "1117-0600 (transferencia): place_order sigue solo para storefront_gateway" "select has_function_privilege('storefront_gateway', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('anon', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('authenticated', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute')" "t"

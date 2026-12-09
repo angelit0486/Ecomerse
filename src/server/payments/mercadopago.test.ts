@@ -146,7 +146,7 @@ describe("montos y estados", () => {
     );
   });
 
-  it("comisión real (MM-008): suma solo lo que paga quien cobra; nunca inventa", () => {
+  it("comisión real (MM-008/MM-010): solo `mercadopago_fee` de quien cobra; nunca inventa", () => {
     const base: MercadoPagoPayment = {
       id: 7,
       status: "approved",
@@ -161,25 +161,44 @@ describe("montos y estados", () => {
           { type: "mercadopago_fee", fee_payer: "collector", amount: 34.9 },
           { type: "financing_fee", fee_payer: "payer", amount: 50 },
           { type: "application_fee", fee_payer: "collector", amount: 5.1 },
+          { type: "mercadopago_fee", fee_payer: "collector", amount: 0.1 },
         ],
       }).processorFee,
-    ).toEqual({ amount: 4000, currency: "MXN" });
+    ).toEqual({ amount: 3500, currency: "MXN" });
+    // `application_fee` (de una plataforma) no es la comisión del procesador.
+    expect(
+      normalizeMercadoPagoPayment({
+        ...base,
+        fee_details: [{ type: "application_fee", fee_payer: "collector", amount: 5.1 }],
+      }).processorFee,
+    ).toBeNull();
     // Sin renglones: no hay dato (null), no un cero inventado.
     expect(normalizeMercadoPagoPayment(base).processorFee).toBeNull();
     expect(normalizeMercadoPagoPayment({ ...base, fee_details: null }).processorFee).toBeNull();
-    // Lista vacía o solo del comprador: la tienda no pagó comisión.
-    expect(normalizeMercadoPagoPayment({ ...base, fee_details: [] }).processorFee).toEqual({
-      amount: 0,
-      currency: "MXN",
-    });
+    // Lista vacía (Mercado Pago aún no la calcula) o solo del comprador: sin dato,
+    // el pago sigue con la estimada; nunca un 0 inventado.
+    expect(normalizeMercadoPagoPayment({ ...base, fee_details: [] }).processorFee).toBeNull();
+    expect(
+      normalizeMercadoPagoPayment({
+        ...base,
+        fee_details: [{ type: "financing_fee", fee_payer: "payer", amount: 50 }],
+      }).processorFee,
+    ).toBeNull();
+    // Una comisión real de 0 sí se registra si Mercado Pago la informa.
+    expect(
+      normalizeMercadoPagoPayment({
+        ...base,
+        fee_details: [{ type: "mercadopago_fee", fee_payer: "collector", amount: 0 }],
+      }).processorFee,
+    ).toEqual({ amount: 0, currency: "MXN" });
     // Un monto ilegible (toCents → -1) anula la comisión completa.
     for (const amount of [1.234, -1, Number.NaN, "3" as unknown as number, undefined]) {
       expect(
         normalizeMercadoPagoPayment({
           ...base,
           fee_details: [
-            { fee_payer: "collector", amount: 10 },
-            { fee_payer: "collector", amount },
+            { type: "mercadopago_fee", fee_payer: "collector", amount: 10 },
+            { type: "mercadopago_fee", fee_payer: "collector", amount },
           ],
         }).processorFee,
       ).toBeNull();
@@ -189,7 +208,7 @@ describe("montos y estados", () => {
       normalizeMercadoPagoPayment({
         ...base,
         currency_id: "",
-        fee_details: [{ fee_payer: "collector", amount: 1 }],
+        fee_details: [{ type: "mercadopago_fee", fee_payer: "collector", amount: 1 }],
       }).processorFee,
     ).toBeNull();
   });

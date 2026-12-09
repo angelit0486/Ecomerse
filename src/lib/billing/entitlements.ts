@@ -46,6 +46,16 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   api_access: "Acceso por API",
 };
 
+/**
+ * MM-010: qué funciones de la tienda abre cada clave del plan (feature_flags
+ * `entitlement_key`). Sin la clave, la tienda no las puede encender; al perderla,
+ * el ajuste diario las apaga.
+ */
+export const FEATURE_UNLOCKS: Partial<Record<FeatureKey, string>> = {
+  api_access: "API pública y avisos a tus sistemas",
+  advanced_analytics: "comisión real del procesador y utilidad por canal",
+};
+
 /** Límites con uso medido en vivo (`app.current_usage`). */
 export const MEASURED_KEYS: readonly LimitKey[] = [
   "max_stores",

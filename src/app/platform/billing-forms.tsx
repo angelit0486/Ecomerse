@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   FEATURE_KEYS,
   FEATURE_LABELS,
+  FEATURE_UNLOCKS,
   LIMIT_KEYS,
   LIMIT_LABELS,
   type FeatureKey,
@@ -118,6 +119,10 @@ export function PlanForm({ plan }: { plan?: PlanValues }) {
       </fieldset>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-semibold">Funciones incluidas</legend>
+        <p className="text-[13px] text-fg-muted">
+          Algunas claves abren funciones de la tienda: sin ellas, la tienda no las puede encender y,
+          si el plan las pierde, el ajuste diario las apaga.
+        </p>
         {FEATURE_KEYS.map((key: FeatureKey) => (
           <label key={key} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
             <input
@@ -127,6 +132,9 @@ export function PlanForm({ plan }: { plan?: PlanValues }) {
               className="h-4 w-4"
             />
             {FEATURE_LABELS[key]}
+            {FEATURE_UNLOCKS[key] ? (
+              <span className="text-fg-muted">(abre: {FEATURE_UNLOCKS[key]})</span>
+            ) : null}
           </label>
         ))}
       </fieldset>
