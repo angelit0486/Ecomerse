@@ -106,6 +106,20 @@ export const serverEnvSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9+/]{43}=$/)
     .optional(),
+  /**
+   * SEC-P1-05 (MM-004): tiendas que pueden cobrar con el token de la PLATAFORMA
+   * cuando no tienen llaves propias (uuids separados por coma, p. ej. las tiendas
+   * propias del dueño de la plataforma). Definida, cualquier otra tienda sin llaves
+   * propias no puede cobrar con Mercado Pago. Sin definir, se conserva la conducta
+   * anterior (respaldo con el token de la plataforma) y se registra un aviso
+   * `payments.platform_token_fallback` por tienda. Ver docs/runbooks/mercadopago.md.
+   */
+  MERCADOPAGO_PLATFORM_STORE_IDS: z
+    .string()
+    .regex(
+      /^\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*(,\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*)*$/,
+    )
+    .optional(),
   /** Solo pruebas: pantalla de autorización de Mercado Pago simulada. */
   MERCADOPAGO_AUTH_BASE: z.url({ protocol: /^https?$/ }).optional(),
   /**

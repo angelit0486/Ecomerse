@@ -9,7 +9,12 @@ import { workerDb } from "@/server/db/role-clients";
 import { parseKey } from "@/server/security/secret-box";
 
 import { createMercadoPagoProvider, type MercadoPagoProvider } from "./mercadopago";
-import { createTokenResolver, type CredentialDeps } from "./mercadopago-credentials";
+import {
+  createTokenResolver,
+  parsePlatformStoreIds,
+  platformTokenFor,
+  type CredentialDeps,
+} from "./mercadopago-credentials";
 import { OAUTH_CALLBACK_PATH, type MercadoPagoOAuthConfig } from "./mercadopago-oauth";
 import type { PaymentProvider } from "./provider";
 import { createStripeProvider, type StripeProvider } from "./stripe";
@@ -59,6 +64,7 @@ export function mercadoPagoCredentialDeps(): CredentialDeps | null {
       : null,
     oauth: mercadoPagoOAuth(),
     platformToken: env.MERCADOPAGO_ACCESS_TOKEN,
+    platformStoreIds: parsePlatformStoreIds(env.MERCADOPAGO_PLATFORM_STORE_IDS),
   };
 }
 
@@ -67,11 +73,19 @@ export function mercadoPagoProvider(): MercadoPagoProvider | null {
   const env = serverEnv();
   if (!env.MERCADOPAGO_ACCESS_TOKEN || !env.MERCADOPAGO_WEBHOOK_SECRET) return null;
   const credentials = mercadoPagoCredentialDeps();
+  const platformPolicy = {
+    token: env.MERCADOPAGO_ACCESS_TOKEN,
+    storeIds: parsePlatformStoreIds(env.MERCADOPAGO_PLATFORM_STORE_IDS),
+  };
   return createMercadoPagoProvider({
     accessToken: env.MERCADOPAGO_ACCESS_TOKEN,
     webhookSecret: env.MERCADOPAGO_WEBHOOK_SECRET,
     // ADR-041: cada cuenta con llaves propias cobra, consulta y reembolsa con ellas.
-    ...(credentials ? { tokenFor: createTokenResolver(credentials) } : {}),
+    // Sin llaves de comercio configuradas, igual se aplica la política del token de
+    // la plataforma (SEC-P1-05): nunca hay un camino que la salte.
+    tokenFor: credentials
+      ? createTokenResolver(credentials)
+      : async (account) => platformTokenFor(platformPolicy, account),
     ...(env.MERCADOPAGO_API_BASE ? { apiBase: env.MERCADOPAGO_API_BASE } : {}),
   });
 }

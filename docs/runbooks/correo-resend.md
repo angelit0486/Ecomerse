@@ -76,6 +76,8 @@ Así los códigos para entrar al panel y a la tienda salen por Resend con el dis
 5. Guarda el hook.
 6. En Vercel agrega `SEND_EMAIL_HOOK_SECRET` con ese valor y vuelve a desplegar (paso 5).
 
+Sin esa variable, `/api/auth/email-hook` responde 404 y Supabase usa su correo genérico. Desde MM-004 eso queda en el registro como `auth.email_hook_not_configured` (una vez por instancia, sin valores) y en **Consola → Salud → Preparación de cobros**.
+
 ## 7. Comprobar que funciona
 
 1. Entra al panel con «Recibir un código»: debe llegar el correo con el código desde `no-reply@envios.tudominio.com`.

@@ -127,8 +127,11 @@ test("la clave «base» no cambia nada; «nocturno» enciende el tema solo en su
   await expect(dark).toHaveAttribute("data-look", "nocturno");
   expect(await dark.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(7, 6, 11)");
   // Títulos en Space Grotesk y texto en Inter (fuentes autoalojadas de la lista curada).
+  // Se espera al título real: mientras se ve el esqueleto, el h1 aún viaja en el bloque
+  // oculto del streaming, fuera de `.sf-root`, y no recibe el tema.
+  await expect(dark.locator("h1").first()).toBeVisible();
   const fonts = await page.evaluate(() => ({
-    heading: getComputedStyle(document.querySelector("h1")!).fontFamily,
+    heading: getComputedStyle(document.querySelector(".sf-root h1")!).fontFamily,
     body: getComputedStyle(document.querySelector(".sf-root")!).fontFamily,
   }));
   expect(fonts.heading).toMatch(/space ?grotesk/i);

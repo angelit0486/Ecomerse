@@ -4,7 +4,7 @@ import { cache } from "react";
 
 import { GOAL_KEY, hasSelection, type AttributeSelection } from "@/lib/catalog/attributes";
 import type { BenefitIcon, VideoProvider, Visibility } from "@/lib/theme/constants";
-import { uuidArrayLiteral } from "@/lib/pg-array";
+import { TEXT_ARRAY_MAX, textArrayLiteral, uuidArrayLiteral } from "@/lib/pg-array";
 import type { SupplementSheet } from "@/server/catalog/regulatory";
 import { gatewayDb, type TransactionSql } from "@/server/db/role-clients";
 import { serverEnv } from "@/server/env";
@@ -261,8 +261,9 @@ function cacheable(
   );
 }
 
-function brandsParam(filters: ListFilters): string[] | null {
-  return filters.brands?.length ? filters.brands.slice(0, 20) : null;
+// Literal `{"a","b"}` en lugar de un arreglo JS: no depende de `fetch_types` (MM-004).
+function brandsParam(filters: ListFilters): string | null {
+  return filters.brands?.length ? textArrayLiteral(filters.brands.slice(0, TEXT_ARRAY_MAX)) : null;
 }
 
 function attributesParam(db: Db, filters: ListFilters) {

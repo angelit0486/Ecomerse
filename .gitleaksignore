@@ -1,0 +1,16 @@
+# Falsos positivos de gitleaks (regla stripe-access-token) en el commit b1a963b
+# (MM-004): claves de Stripe FICTICIAS en pruebas unitarias, nunca reales. El
+# commit siguiente las cambia por el patrón del repo (sk_test_0000000000, sin
+# entropía); estas huellas solo cubren ese commit ya publicado, sin reescribir
+# la historia.
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/billing/stripe-billing.test.ts:stripe-access-token:277
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/billing/stripe-billing.test.ts:stripe-access-token:278
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/app/platform/salud/page.test.tsx:stripe-access-token:35
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/payments/readiness.test.ts:stripe-access-token:13
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/payments/readiness.test.ts:stripe-access-token:73
+b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/payments/readiness.test.ts:stripe-access-token:77
+# El commit 38939d7 pasó esos valores a sk_live_0000000000, que gitleaks también
+# marca; desde 1d1cc32 la clave live ficticia se arma en tiempo de ejecución.
+38939d7df3472ad1c562c0cec85186faa3b96a52:src/server/billing/stripe-billing.test.ts:stripe-access-token:277
+38939d7df3472ad1c562c0cec85186faa3b96a52:src/server/payments/readiness.test.ts:stripe-access-token:73
+38939d7df3472ad1c562c0cec85186faa3b96a52:src/server/payments/readiness.test.ts:stripe-access-token:77

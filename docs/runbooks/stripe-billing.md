@@ -48,6 +48,8 @@ Estado: probado con un **Stripe simulado** (pruebas unitarias, de integración y
 7. **Prueba:** con una organización de prueba, paga con la tarjeta de prueba que publica Stripe y confirma en Plan y uso que el plan quedó «Activa». Anota aquí la fecha y el resultado.
 8. Para cobrar de verdad, repite los pasos 2 a 5 en **modo live** (`sk_live_…` y su propio webhook).
 
+**Modo de la clave (MM-004):** igual que Stripe Connect, el cobro de suscripciones solo se activa en producción con `sk_live_…` y fuera de producción con `sk_test_…`. Con la clave del modo equivocado no aparece el cobro; **Consola → Salud → Preparación de cobros** lo dice sin mostrar la clave.
+
 ## Pendientes de decisión (ADR-044)
 
 - ~~Cambio de plan a mitad de periodo~~: **prorratear** (propietario, 2026-10-29); hecho, migración `20261029000800`.

@@ -92,3 +92,20 @@ test("al navegar a «Ofertas» aparece el esqueleto de carga y luego el listado"
   await expect(page.getByRole("link", { name: title }).first()).toBeVisible();
   await expect(page.getByText("Cargando la tienda…")).toHaveCount(0);
 });
+
+test("si falla el inicio, se ve el aviso de error con «Reintentar», no una portada vacía", async ({
+  page,
+}) => {
+  // MM-004: el esqueleto ya salió con 200; el fallo se registra y se avisa.
+  await admin.unsafe(
+    "revoke execute on function storefront.get_home(uuid) from storefront_gateway",
+  );
+  try {
+    const res = await page.goto(`${origin()}/`);
+    expect(res?.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Esta página tardó en cargar" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Reintentar/ })).toBeVisible();
+  } finally {
+    await admin.unsafe("grant execute on function storefront.get_home(uuid) to storefront_gateway");
+  }
+});

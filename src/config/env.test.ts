@@ -42,6 +42,21 @@ describe("parseServerEnv", () => {
     expect(env.SUPABASE_SERVICE_ROLE_KEY).toBeUndefined();
   });
 
+  it("MERCADOPAGO_PLATFORM_STORE_IDS: opcional, solo uuids separados por coma (MM-004)", () => {
+    const a = "0190a0d0-0000-7000-8000-0000000000a1";
+    const b = "0190a0d0-0000-7000-8000-0000000000b2";
+    expect(parseServerEnv(valid).MERCADOPAGO_PLATFORM_STORE_IDS).toBeUndefined();
+    expect(
+      parseServerEnv({ ...valid, MERCADOPAGO_PLATFORM_STORE_IDS: `${a}, ${b}` })
+        .MERCADOPAGO_PLATFORM_STORE_IDS,
+    ).toBe(`${a}, ${b}`);
+    for (const bad of ["todas", `${a},`, `${a};${b}`, a.toUpperCase()]) {
+      expect(() => parseServerEnv({ ...valid, MERCADOPAGO_PLATFORM_STORE_IDS: bad })).toThrow(
+        /MERCADOPAGO_PLATFORM_STORE_IDS/,
+      );
+    }
+  });
+
   it("rechaza secretos cortos y URLs que no son de Postgres", () => {
     expect(() => parseServerEnv({ ...valid, JOBS_HMAC_SECRET: "corto" })).toThrow(
       /JOBS_HMAC_SECRET: valor inválido/,
