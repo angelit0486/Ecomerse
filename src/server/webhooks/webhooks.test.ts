@@ -41,7 +41,6 @@ afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
 describe("firma", () => {
   it("vector fijo: HMAC-SHA256 de `${ts}.${body}`", () => {
-    // gitleaks:allow (valor ficticio de prueba)
     const h = signedHeaders("whsec_prueba", '{"a":1}', 1_700_000_000);
     expect(h["x-pruva-timestamp"]).toBe("1700000000");
     // Calculado aparte: printf '1700000000.{"a":1}' | openssl dgst -sha256 -hmac whsec_prueba
@@ -109,7 +108,6 @@ describe("SSRF", () => {
 describe("envío", () => {
   it("entrega 2xx con firma verificable", async () => {
     const body = JSON.stringify({ type: "order.paid" });
-    // gitleaks:allow (valor ficticio de prueba)
     const r = await sendWebhook(
       `${origin}/ok`,
       body,
