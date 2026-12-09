@@ -1,3 +1,4 @@
+import { uuidArrayLiteral } from "@/lib/pg-array";
 import type { Sql } from "@/server/db/role-clients";
 
 import { PermanentJobError, type JobHandler, type JobRecord } from "@/server/jobs/types";
@@ -199,7 +200,7 @@ export function createNotificationHandlers(deps: NotificationDeps): Array<[strin
         store_name: string | null;
       }[]
     >`select * from system.owner_notice_contacts(${organizationId}::uuid, ${storeId}::uuid,
-        ${recipients ? [recipients.previous, recipients.new] : null}::uuid[])`;
+        ${recipients ? uuidArrayLiteral([recipients.previous, recipients.new]) : null}::uuid[])`;
     if (contacts.length === 0) log.info("Aviso al dueño sin destinatario");
     for (const c of contacts) {
       const recipient = recipients

@@ -1,6 +1,7 @@
 import type { Sql } from "@/server/db/role-clients";
 import { PermanentJobError, type JobHandler, type JobRecord } from "@/server/jobs/types";
 import { variantPath, VARIANT_WIDTHS } from "@/lib/media/variants";
+import { uuidArrayLiteral } from "@/lib/pg-array";
 
 import { makeVariants, processImage, sniffImageMime } from "./image";
 import { fetchRemoteImage, type RemoteFetchResult } from "./remote-fetch";
@@ -127,7 +128,7 @@ export function createMediaHandlers(deps: MediaDeps): Array<[string, JobHandler]
     let rows = 0;
     if (rowIds.length > 0) {
       const [deleted] = await deps.db<{ count: number }[]>`
-        select system.media_purge_rows(${rowIds}::uuid[]) as count`;
+        select system.media_purge_rows(${uuidArrayLiteral(rowIds)}::uuid[]) as count`;
       rows = deleted?.count ?? 0;
     }
     const counts: Record<string, number> = {};

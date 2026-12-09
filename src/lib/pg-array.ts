@@ -16,3 +16,26 @@ export function uuidArrayLiteral(ids: readonly string[]): string {
   }
   return `{${ids.join(",")}}`;
 }
+
+/** Tope de elementos de `textArrayLiteral` (los filtros del listado usan hasta 20). */
+export const TEXT_ARRAY_MAX = 20;
+
+/**
+ * Literal de arreglo de Postgres para un parámetro `::text[]` (`{"a","b"}`), por
+ * la misma razón que `uuidArrayLiteral` (MM-004). Cada elemento va entre comillas
+ * dobles, con `\` y `"` escapados: así comas, llaves, espacios o la palabra `NULL`
+ * llegan como texto y nunca cambian la forma del arreglo. Rechaza elementos vacíos
+ * o que no sean texto y más de `TEXT_ARRAY_MAX` elementos.
+ */
+export function textArrayLiteral(values: readonly unknown[]): string {
+  if (values.length > TEXT_ARRAY_MAX) {
+    throw new TypeError(`textArrayLiteral: más de ${TEXT_ARRAY_MAX} elementos`);
+  }
+  const quoted = values.map((value) => {
+    if (typeof value !== "string" || value.length === 0) {
+      throw new TypeError("textArrayLiteral: elemento vacío o que no es texto");
+    }
+    return `"${value.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
+  });
+  return `{${quoted.join(",")}}`;
+}

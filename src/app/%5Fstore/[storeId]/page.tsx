@@ -15,6 +15,7 @@ import {
 } from "@/server/storefront/catalog";
 import { getStorefront } from "@/server/storefront/context";
 import { storeFlags } from "@/server/storefront/flags";
+import { readHomeOrReport } from "@/server/storefront/home-read";
 import { getHomePreview } from "@/server/storefront/preview-reads";
 import { canonicalUrl, pageMetadata } from "@/server/storefront/seo";
 
@@ -44,7 +45,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /**
  * MM-002 (UX-01): el esqueleto sale al instante y el inicio llega después. Aquí
  * no hay 404 propio (tienda inexistente o suspendida la resuelve el layout, fuera
- * de este límite), así que el código HTTP no cambia.
+ * de este límite), así que el código HTTP no cambia. Si el inicio falla, se
+ * registra y se muestra el aviso de error de la tienda (`readHomeOrReport`, MM-004).
  */
 export default function StoreHomePage({ params }: Props) {
   return (
@@ -57,7 +59,7 @@ export default function StoreHomePage({ params }: Props) {
 async function StoreHome({ params }: Props) {
   const { store, preview } = await getStorefront((await params).storeId);
   const [home, facets, shipping] = await Promise.all([
-    preview ? getHomePreview(store.id) : getHome(store.id),
+    readHomeOrReport(store.id, () => (preview ? getHomePreview(store.id) : getHome(store.id))),
     listFacets(store.id, {}),
     getShippingPromo(store.id),
   ]);
