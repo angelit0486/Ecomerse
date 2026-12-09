@@ -52,8 +52,12 @@ export function StoreAlertsPanel({
             >
               <p className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-medium">
-                  {alert.title}:{" "}
-                  <span className="tabular-nums">{alert.count.toLocaleString("es-MX")}</span>
+                  {alert.title}
+                  {alert.count !== null ? (
+                    <>
+                      : <span className="tabular-nums">{alert.count.toLocaleString("es-MX")}</span>
+                    </>
+                  ) : null}
                 </span>
                 <span className="text-[13px] text-fg-muted">{LEVEL_LABEL[alert.level]}</span>
               </p>
@@ -63,7 +67,7 @@ export function StoreAlertsPanel({
                 href={alert.href}
                 className="inline-flex min-h-11 items-center font-medium underline"
               >
-                Ver {alert.count === 1 ? "el producto" : "los productos"}
+                {alert.linkLabel ?? `Ver ${alert.count === 1 ? "el producto" : "los productos"}`}
               </Link>
             </li>
           ))}

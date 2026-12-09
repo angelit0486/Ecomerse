@@ -1,30 +1,63 @@
 import { z } from "zod";
 
+import { formatMoney } from "@/lib/money/format";
+import { channelLabel } from "@/lib/profit/channel";
+
 /**
  * Alertas accionables de Inicio (Orden 10, O10-02). La base cuenta
  * (`public.store_alerts`) con el mismo criterio que el filtro «Pendientes» de
  * la lista de productos; aquí se decide qué decirle a la dueña, qué tan urgente
  * es y a qué lista llevarla. Solo productos publicados (estado activo).
  */
+/**
+ * Rentabilidad de los últimos 30 días frente a los 30 anteriores (MM-014 B2).
+ * La base solo la manda con Rentabilidad encendida y permiso de ver costos;
+ * cuenta solo pedidos con todos sus costos capturados (la base de la neta).
+ */
+export const profitAlertSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  net_profit: z.number().int(),
+  orders: z.number().int().nonnegative(),
+  previous_net_profit: z.number().int(),
+  previous_orders: z.number().int().nonnegative(),
+  negative: z.boolean(),
+  drop: z
+    .object({ pct: z.number().int().nonnegative(), worst_channel: z.string().nullable() })
+    .nullable(),
+});
+export type ProfitAlertData = z.infer<typeof profitAlertSchema>;
+
 export const storeAlertsSchema = z.object({
   out_of_stock: z.number().int().nonnegative().nullable(),
   low_stock: z.number().int().nonnegative().nullable(),
   without_photo: z.number().int().nonnegative(),
   without_category: z.number().int().nonnegative(),
+  // Aditiva (MM-014): una respuesta anterior, sin la clave, sigue validando.
+  profit: profitAlertSchema.nullable().default(null),
 });
 export type StoreAlertCounts = z.infer<typeof storeAlertsSchema>;
 
 export type AlertLevel = "alta" | "media" | "baja";
 
 export interface StoreAlert {
-  key: "agotados" | "sin_foto" | "pocas_existencias" | "sin_categoria";
+  key:
+    | "agotados"
+    | "sin_foto"
+    | "pocas_existencias"
+    | "sin_categoria"
+    | "utilidad_negativa"
+    | "utilidad_baja";
   level: AlertLevel;
-  count: number;
+  /** Productos afectados; las alertas de rentabilidad no cuentan productos. */
+  count: number | null;
   title: string;
   description: string;
   action: string;
-  /** Lista de productos filtrada, relativa al panel de la tienda. */
+  /** Lista de productos filtrada, o Rentabilidad, relativa al panel de la tienda. */
   href: string;
+  /** Texto del enlace cuando no es la lista de productos. */
+  linkLabel?: string;
 }
 
 const LEVEL_ORDER: Record<AlertLevel, number> = { alta: 0, media: 1, baja: 2 };
@@ -38,8 +71,62 @@ export const LEVEL_LABEL: Record<AlertLevel, string> = {
 const products = (n: number) =>
   n === 1 ? "1 producto publicado" : `${n.toLocaleString("es-MX")} productos publicados`;
 
+/** «el panel», «la tienda en línea»…: el canal dentro de una frase. */
+function channelPhrase(channel: string): string {
+  const label = channelLabel(channel);
+  return label === channel ? `el canal «${channel}»` : `«${label}»`;
+}
+
+/**
+ * Alertas de rentabilidad (MM-014 B2). Los umbrales viven en la base
+ * (`public.store_alerts`); aquí solo se redactan. Enlazan a Rentabilidad con
+ * los mismos 30 días (`rango=30` termina hoy en la zona de la tienda).
+ */
+export function buildProfitAlerts(
+  profit: ProfitAlertData | null,
+  base: string,
+  currency: string,
+): StoreAlert[] {
+  if (!profit) return [];
+  const href = `${base}/rentabilidad?rango=30`;
+  const linkLabel = "Ver rentabilidad de los últimos 30 días";
+  const alerts: StoreAlert[] = [];
+  if (profit.negative) {
+    alerts.push({
+      key: "utilidad_negativa",
+      level: "alta",
+      count: null,
+      title: "Utilidad neta negativa",
+      description: `En los últimos 30 días tu utilidad neta es de ${formatMoney(profit.net_profit, currency)}: estás perdiendo dinero en ${profit.orders === 1 ? "el pedido" : "los pedidos"} con todos sus costos capturados.`,
+      action: "Revisa costos, comisiones y envío de los pedidos con pérdida.",
+      href,
+      linkLabel,
+    });
+  }
+  if (profit.drop) {
+    const worst = profit.drop.worst_channel
+      ? ` La mayor caída está en ${channelPhrase(profit.drop.worst_channel)}.`
+      : "";
+    alerts.push({
+      key: "utilidad_baja",
+      level: "media",
+      count: null,
+      title: "Utilidad neta a la baja",
+      description: `Tu utilidad neta bajó ${profit.drop.pct} % frente al mes anterior (${formatMoney(profit.net_profit, currency)} contra ${formatMoney(profit.previous_net_profit, currency)}).${worst}`,
+      action: "Compara precios, costos y canales con el periodo anterior.",
+      href,
+      linkLabel,
+    });
+  }
+  return alerts;
+}
+
 /** Alertas con algo que atender (conteo > 0), de la más urgente a la menos. */
-export function buildStoreAlerts(counts: StoreAlertCounts, base: string): StoreAlert[] {
+export function buildStoreAlerts(
+  counts: Omit<StoreAlertCounts, "profit"> & { profit?: ProfitAlertData | null },
+  base: string,
+  currency = "MXN",
+): StoreAlert[] {
   const list = (issue: StoreAlert["key"]) => `${base}/productos?estado=active&pendiente=${issue}`;
   const alerts: StoreAlert[] = [];
   if (counts.out_of_stock) {
@@ -86,5 +173,6 @@ export function buildStoreAlerts(counts: StoreAlertCounts, base: string): StoreA
       href: list("sin_categoria"),
     });
   }
+  alerts.push(...buildProfitAlerts(counts.profit ?? null, base, currency));
   return alerts.sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
 }

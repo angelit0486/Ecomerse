@@ -8,8 +8,10 @@ import {
   type ChannelRow,
   excludedOrdersNote,
   netBasisLabel,
+  type ProfitByChannel,
   profitByChannelSchema,
 } from "@/lib/profit/channel";
+import { compareProfit, NO_COMPARE_RANGE_NOTE, previousProfitPeriod } from "@/lib/profit/compare";
 import { profitCsvErrorMessage, profitCsvHref } from "@/lib/profit/export";
 import { minusDays, PROFIT_RANGES } from "@/lib/profit/report";
 import { hasPermission } from "@/server/auth/context";
@@ -72,6 +74,32 @@ export default async function ProfitByChannelPage({
   const base = `/admin/${ctx.store.handle}/rentabilidad`;
   const excluded = excludedOrdersNote(report.total);
   const csvError = profitCsvErrorMessage(sp.csv);
+  // MM-014 B1: utilidad neta de cada canal contra los mismos días justo antes.
+  const prevRange = previousProfitPeriod(report);
+  let previous: ProfitByChannel | null = null;
+  let previousFailed = false;
+  if (prevRange) {
+    try {
+      previous = await load(prevRange.from, prevRange.to);
+    } catch {
+      previousFailed = true;
+    }
+  }
+  const compareNote =
+    prevRange === null
+      ? NO_COMPARE_RANGE_NOTE
+      : previousFailed
+        ? "No se pudo cargar el periodo anterior para comparar."
+        : null;
+  const versus = (r: ChannelRow) => {
+    if (!previous) return "—";
+    const before =
+      r.channel === "total"
+        ? previous.total
+        : previous.channels.find((c) => c.channel === r.channel);
+    // Pedidos de la base de la neta: la comparación es solo de pedidos completos.
+    return compareProfit(r.net_profit, before?.net_profit ?? 0, before?.net_orders ?? 0, m).text;
+  };
 
   const cells = (r: ChannelRow) => (
     <>
@@ -83,6 +111,7 @@ export default async function ProfitByChannelPage({
         {m(r.shipping_cost - r.shipping_charged_net)}
       </td>
       <td className="px-3 py-2 text-right font-semibold tabular-nums">{m(r.net_profit)}</td>
+      <td className="px-3 py-2 text-right text-[13px] tabular-nums">{versus(r)}</td>
     </>
   );
 
@@ -139,7 +168,7 @@ export default async function ProfitByChannelPage({
             </p>
           )}
           <div className="overflow-x-auto rounded-md border border-border">
-            <table className="w-full min-w-[40rem] text-sm">
+            <table className="w-full min-w-[48rem] text-sm">
               <caption className="sr-only">Utilidad neta por canal de venta</caption>
               <thead className="text-left text-[13px] text-fg-muted">
                 <tr>
@@ -163,6 +192,9 @@ export default async function ProfitByChannelPage({
                   </th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">
                     Utilidad neta
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Utilidad neta vs. anterior (pedidos completos)
                   </th>
                 </tr>
               </thead>
@@ -189,6 +221,7 @@ export default async function ProfitByChannelPage({
           <p className="text-[13px] text-fg-muted">
             Los ingresos cuentan todos los pedidos; la utilidad solo los de costos completos.
           </p>
+          {compareNote && <p className="text-[13px] text-fg-muted">{compareNote}</p>}
           <p className="text-[13px] text-fg-muted">
             Pedidos e ingresos cuentan todo lo pagado del canal. Utilidad, comisiones, envío (costo
             real menos lo cobrado sin impuesto) y utilidad neta son de los pedidos con todos sus

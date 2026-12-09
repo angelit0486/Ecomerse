@@ -69,9 +69,9 @@ test("«Publicado: sí» publica los que cumplen y explica los pendientes", asyn
     )
     .toBe("active");
   await page.reload();
-  await expect(
-    page.getByRole("region", { name: "Publicación" }).getByRole("status"),
-  ).toContainText("1 publicado.");
+  await expect(page.getByRole("region", { name: "Publicación" }).getByRole("status")).toContainText(
+    "1 publicado.",
+  );
 
   const summary = page.getByRole("region", { name: "Publicación" });
   await expect(summary.getByRole("status")).toContainText("1 pendiente: 1 con precio inválido.");

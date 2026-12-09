@@ -33,7 +33,7 @@ select is((select entitlement_key from public.feature_flags where key = 'profit_
           'profit_report sigue sin plan');
 select is((select entitlement_key from public.feature_flags where key = 'safety_margin'), null,
           'safety_margin sigue sin plan');
-select is(public.app_schema_version(), '20261217000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261218000200', 'versión del esquema');
 
 -- ------------------------------------------------ 2. Escenario
 select tests.create_user('owner_a', 'owner@a.io');

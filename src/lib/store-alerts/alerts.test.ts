@@ -55,4 +55,95 @@ describe("buildStoreAlerts", () => {
     ).toBe(false);
     expect(storeAlertsSchema.safeParse({ out_of_stock: 0 }).success).toBe(false);
   });
+
+  it("una respuesta sin la clave de rentabilidad sigue validando (MM-014)", () => {
+    const parsed = storeAlertsSchema.parse({
+      out_of_stock: 0,
+      low_stock: 0,
+      without_photo: 0,
+      without_category: 0,
+    });
+    expect(parsed.profit).toBeNull();
+  });
+});
+
+describe("alertas de rentabilidad (MM-014 B2)", () => {
+  const zeros = { out_of_stock: 0, low_stock: 0, without_photo: 0, without_category: 0 };
+  const profit = {
+    from: "2026-11-10",
+    to: "2026-12-09",
+    net_profit: 650000,
+    orders: 12,
+    previous_net_profit: 1000000,
+    previous_orders: 9,
+    negative: false,
+    drop: null,
+  };
+
+  it("sin rentabilidad (null) o sin alertas no agrega nada", () => {
+    expect(buildStoreAlerts({ ...zeros, profit: null }, base)).toEqual([]);
+    expect(buildStoreAlerts({ ...zeros, profit }, base)).toEqual([]);
+  });
+
+  it("la caída dice el porcentaje, los montos y enlaza a Rentabilidad de 30 días", () => {
+    const [alert, ...rest] = buildStoreAlerts(
+      { ...zeros, profit: { ...profit, drop: { pct: 35, worst_channel: null } } },
+      base,
+    );
+    expect(rest).toEqual([]);
+    expect(alert).toMatchObject({
+      key: "utilidad_baja",
+      level: "media",
+      count: null,
+      href: "/admin/mi-tienda/rentabilidad?rango=30",
+      linkLabel: "Ver rentabilidad de los últimos 30 días",
+    });
+    expect(alert!.description).toBe(
+      "Tu utilidad neta bajó 35 % frente al mes anterior ($6,500.00 contra $10,000.00).",
+    );
+  });
+
+  it("con canal, nombra el de peor caída en español (o tal cual si es nuevo)", () => {
+    const known = buildStoreAlerts(
+      { ...zeros, profit: { ...profit, drop: { pct: 35, worst_channel: "storefront" } } },
+      base,
+    );
+    expect(known[0]!.description).toMatch(/La mayor caída está en «Tienda en línea»\.$/);
+    const unknown = buildStoreAlerts(
+      { ...zeros, profit: { ...profit, drop: { pct: 35, worst_channel: "mostrador" } } },
+      base,
+    );
+    expect(unknown[0]!.description).toMatch(/La mayor caída está en el canal «mostrador»\.$/);
+  });
+
+  it("la neta negativa es urgente y va antes que los pendientes de catálogo", () => {
+    const alerts = buildStoreAlerts(
+      {
+        ...zeros,
+        without_photo: 2,
+        profit: {
+          ...profit,
+          net_profit: -12345,
+          negative: true,
+          drop: { pct: 101, worst_channel: null },
+        },
+      },
+      base,
+    );
+    expect(alerts.map((a) => [a.key, a.level])).toEqual([
+      ["utilidad_negativa", "alta"],
+      ["sin_foto", "media"],
+      ["utilidad_baja", "media"],
+    ]);
+    expect(alerts[0]!.description).toMatch(/utilidad neta es de -\$123\.45/);
+  });
+
+  it("usa la moneda de la tienda", () => {
+    const [alert] = buildStoreAlerts(
+      { ...zeros, profit: { ...profit, drop: { pct: 35, worst_channel: null } } },
+      base,
+      "USD",
+    );
+    expect(alert!.description).toMatch(/USD\s6,500\.00/);
+  });
 });

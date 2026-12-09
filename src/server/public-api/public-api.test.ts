@@ -279,7 +279,10 @@ describe("correlación (MM-014 A.4)", () => {
     let seen: unknown;
     const res = await handleApiRequest(
       new Request("https://app.example/api/v1/orders", {
-        headers: { authorization: `Bearer ${KEY.key}`, "x-request-id": "0190a0d0-0000-7000-8000-00000000c014" },
+        headers: {
+          authorization: `Bearer ${KEY.key}`,
+          "x-request-id": "0190a0d0-0000-7000-8000-00000000c014",
+        },
       }),
       "orders:read",
       async () => {

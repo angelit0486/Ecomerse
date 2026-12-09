@@ -63,6 +63,32 @@ En _Rentabilidad_ y en _Utilidad por canal_, **«Descargar CSV»** baja el perio
 - **Límites:** hasta 366 días y 20,000 pedidos por descarga; si se pasa, el panel pide un periodo más corto. Los mismos permisos e interruptores que la pantalla, y cada descarga queda en la auditoría (`export.requested`).
 - **Cuadra con la pantalla:** la suma de las filas es el total del reporte (pruebas en `171_profit_order_rows.test.sql`).
 
+## Comparación con el periodo anterior (MM-014)
+
+_Rentabilidad_ compara ingresos, utilidad, comisiones y utilidad neta con **los mismos N días justo antes** del rango elegido (7, 30, 90 días…). _Utilidad por canal_ agrega la columna «Utilidad neta vs. anterior» por canal. Es la misma cuenta del reporte para los dos periodos.
+
+- **Sin porcentajes engañosos:** si el valor anterior es 0 o negativo, se muestra la diferencia en dinero («↑ +$150.00 vs. periodo anterior») en lugar de un porcentaje.
+- **Sin datos en el periodo anterior:** si no hubo pedidos, lo dice; nunca compara contra un cero inventado. Si la lectura del periodo anterior falla, también lo dice.
+- **Costos incompletos:** si en alguno de los dos periodos faltan costos, la comparación de la utilidad lleva la nota «Comparación con pedidos de costos completos».
+- **Periodos de más de 366 días:** no hay comparación (el anterior pasaría del máximo del reporte) y el panel lo explica.
+- Mismos permisos e interruptores que el reporte; sin permiso de ver costos no hay comparación.
+
+## Alertas de rentabilidad (MM-014)
+
+Con _Rentabilidad_ y _Salud de tu tienda_ encendidas, **«Qué atender hoy»** en Inicio avisa, solo a quien puede ver costos y analítica:
+
+| Alerta                    | Cuándo aparece                                                                                                                                                                             | Urgencia   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| «Utilidad neta negativa»  | La utilidad neta de los **últimos 30 días** es menor que $0 (con al menos un pedido completo).                                                                                             | Urgente    |
+| «Utilidad neta a la baja» | La utilidad neta de los últimos 30 días bajó **30 % o más** frente a los **30 días anteriores**, con **al menos 5 pedidos completos en cada periodo** y la utilidad anterior mayor que $0. | Importante |
+
+- Solo cuentan los pedidos **con todos sus costos capturados** (la base de la utilidad neta): un pedido incompleto nunca dispara ni apaga una alerta.
+- Con _Utilidad por canal_ encendida, la alerta de caída nombra **el canal con la mayor caída en dinero**.
+- El porcentaje se redondea hacia abajo (nunca exagera la caída).
+- Cada alerta enlaza a _Rentabilidad_ con los mismos 30 días.
+- **Sin correos ni mensajes:** solo se muestran en el panel.
+- Los umbrales (30 días, 30 %, 5 pedidos) son constantes en `public.store_alerts` (`20261218000200_profit_alerts.sql`); el propietario puede pedir ajustarlos. Pruebas en `supabase/tests/database/173_profit_alerts.test.sql`.
+
 ## Nunca se inventan datos
 
 - Un pedido con envío y **sin** costo de envío capturado **no entra** en la utilidad neta. Se cuenta aparte y el panel avisa: «Faltan N pedidos sin costo de envío».
@@ -75,4 +101,4 @@ En _Rentabilidad_ y en _Utilidad por canal_, **«Descargar CSV»** baja el perio
 - **Cambiar la comisión o capturar el costo de envío:** además, permiso de ajustes de la tienda (`store.update`).
 - Ninguna tienda ve ni cambia los datos de otra (RLS forzado; pruebas en `supabase/tests/database/159_profit_net.test.sql`).
 
-Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`) `20261213000200_profit_by_channel.sql` y `20261217000200_profit_order_rows.sql` (una sola copia del cálculo por pedido y la descarga CSV).
+Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`) `20261213000200_profit_by_channel.sql` `20261217000200_profit_order_rows.sql` (una sola copia del cálculo por pedido y la descarga CSV) y `20261218000200_profit_alerts.sql` (alertas de rentabilidad).

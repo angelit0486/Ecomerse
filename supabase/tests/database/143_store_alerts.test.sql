@@ -75,7 +75,8 @@ select ok(app.flag_enabled('store_health', tests.fx('store_a')), 'el interruptor
 -- ------------------------------------------------- 1. Conteos
 select tests.login('owner');
 select is(pg_temp.alerts(tests.fx('store_a')),
-          '{"out_of_stock": 1, "low_stock": 1, "without_photo": 1, "without_category": 1}'::jsonb,
+          '{"out_of_stock": 1, "low_stock": 1, "without_photo": 1, "without_category": 1, "profit": null}'::jsonb,
+          -- MM-014 B2: `profit` es aditiva y vale null sin Rentabilidad encendida.
           'cuenta solo los productos publicados de la tienda');
 
 -- ------------------------------------------------- 2. Cada conteo = filas de su lista
@@ -122,7 +123,7 @@ select tests.logout();
 select ok(not has_function_privilege('anon', 'public.store_alerts(uuid)', 'execute')
           and not has_function_privilege('storefront_gateway', 'public.store_alerts(uuid)', 'execute'),
           'ni anon ni la tienda pública ejecutan la función');
-select is(public.app_schema_version(), '20261217000200', 'versión de la base');
+select is(public.app_schema_version(), '20261218000200', 'versión de la base');
 
 select * from finish();
 rollback;
