@@ -133,6 +133,13 @@ describe("latidos (MM-012 B2)", () => {
 describe("salud operativa y /api/health/ready (MM-012 B4)", () => {
   it("un job muerto y una entrega vencida degradan; un job atrasado 1 h hace fallar", async () => {
     await asWorker(async (tx) => {
+      // ops_health es de toda la plataforma: otras pruebas de integración dejan filas
+      // confirmadas (p. ej. eventos de pago con processing_failed). Se toma la línea
+      // base antes de sembrar y solo se exige lo que esta prueba agrega.
+      const baseline = await tx<{ check: string; status: string }[]>`
+        select "check", status from system.ops_health()
+         where status <> 'ok' and "check" not like 'heartbeat.%' and "check" <> 'jobs.runner'`;
+      expect(baseline.filter((b) => b.status === "fail")).toEqual([]);
       await asAdmin(tx, async () => {
         const [plan] = await tx<{ id: string }[]>`
           insert into public.plans (key, name) values (${`ops_${run}`}, 'Ops') returning id`;
@@ -159,10 +166,13 @@ describe("salud operativa y /api/health/ready (MM-012 B4)", () => {
 
       const health = await tx<{ check: string; status: string }[]>`
         select "check", status from system.ops_health() where status <> 'ok' order by "check"`;
-      expect(health).toEqual([
-        { check: "jobs.dead", status: "degraded" },
-        { check: "webhooks.overdue", status: "degraded" },
-      ]);
+      const seeded = ["jobs.dead", "webhooks.overdue"];
+      expect(health).toEqual(
+        [
+          ...baseline.filter((b) => !seeded.includes(b.check)),
+          ...seeded.map((check) => ({ check, status: "degraded" })),
+        ].sort((a, b) => a.check.localeCompare(b.check)),
+      );
 
       let res = await ready(new Request("https://app.test/api/health/ready"));
       expect(res.status).toBe(200);
