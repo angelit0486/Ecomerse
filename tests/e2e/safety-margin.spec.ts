@@ -91,7 +91,9 @@ test("margen de seguridad: avisa, pausa con el job y solo la dueña reactiva", a
   // Reactivar es manual.
   await page.goto(`${base}/rentabilidad`);
   await page.getByRole("button", { name: `Reactivar ${title}` }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Producto reactivado." })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: `Producto reactivado: ${title}.` }),
+  ).toBeVisible();
   await page.reload();
   await expect(page.getByRole("row").filter({ hasText: title })).toHaveCount(0);
   expect((await page.goto(`${storeUrl()}/productos/${slug}`))?.status()).toBe(200);

@@ -32,7 +32,12 @@ import { callRpc } from "@/server/db/rpc";
 import { createSupabaseServerClient } from "@/server/supabase/server";
 
 import { panelFlagEnabled } from "../_shared/panel-flags";
-import { PaymentFeeForm, ReactivateProductButton, SafetyMarginForm } from "./profit-forms";
+import {
+  PaymentFeeForm,
+  ReactivatedNotice,
+  ReactivateProductButton,
+  SafetyMarginForm,
+} from "./profit-forms";
 
 export const metadata: Metadata = { title: "Rentabilidad" };
 
@@ -470,75 +475,79 @@ export default async function ProfitPage({
                   {withoutCostNote(safety.report.variants_without_cost)}
                 </p>
               )}
-              <h3 className="text-sm font-semibold">Productos bajo el margen mínimo</h3>
-              {safety.report.items.length === 0 ? (
-                <p className="text-sm text-fg-muted">
-                  {safety.report.configured
-                    ? "Ninguno: todos los productos revisados están sobre el margen mínimo."
-                    : "Sin revisar todavía."}
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[40rem] text-sm">
-                    <caption className="sr-only">Productos bajo el margen mínimo</caption>
-                    <thead>
-                      <tr className="border-b border-border text-left">
-                        <th scope="col" className="py-2 pr-3 font-medium">
-                          Producto
-                        </th>
-                        <th scope="col" className="py-2 pr-3 text-right font-medium">
-                          Costo
-                        </th>
-                        <th scope="col" className="py-2 pr-3 text-right font-medium">
-                          Precio
-                        </th>
-                        <th scope="col" className="py-2 pr-3 text-right font-medium">
-                          Margen
-                        </th>
-                        <th scope="col" className="py-2 pr-3 font-medium">
-                          Motivo
-                        </th>
-                        <th scope="col" className="py-2 font-medium">
-                          <span className="sr-only">Acción</span>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {safety.report.items.map((item) => (
-                        <tr key={item.id} className="border-b border-border align-top">
-                          <td className="py-2 pr-3">
-                            <span className="font-medium">{item.product_title}</span>
-                            {item.sku && (
-                              <span className="block text-xs text-fg-muted">{item.sku}</span>
-                            )}
-                            <span className="block text-xs text-fg-muted">
-                              {SAFETY_ACTION_LABELS[item.action]}
-                            </span>
-                          </td>
-                          <td className="py-2 pr-3 text-right tabular-nums">{m(item.unit_cost)}</td>
-                          <td className="py-2 pr-3 text-right tabular-nums">{m(item.price)}</td>
-                          <td className="py-2 pr-3 text-right tabular-nums">
-                            {signedBpsLabel(item.margin_bps)}
-                            <span className="block text-xs text-fg-muted">
-                              mínimo {signedBpsLabel(item.min_margin_bps)}
-                            </span>
-                          </td>
-                          <td className="py-2 pr-3">{SAFETY_REASON_LABELS[item.reason]}</td>
-                          <td className="py-2">
-                            {canReactivate ? (
-                              <ReactivateProductButton
-                                storeHandle={ctx.store.handle}
-                                productId={item.product_id}
-                                title={item.product_title}
-                              />
-                            ) : null}
-                          </td>
+              <ReactivatedNotice>
+                <h3 className="text-sm font-semibold">Productos bajo el margen mínimo</h3>
+                {safety.report.items.length === 0 ? (
+                  <p className="text-sm text-fg-muted">
+                    {safety.report.configured
+                      ? "Ninguno: todos los productos revisados están sobre el margen mínimo."
+                      : "Sin revisar todavía."}
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[40rem] text-sm">
+                      <caption className="sr-only">Productos bajo el margen mínimo</caption>
+                      <thead>
+                        <tr className="border-b border-border text-left">
+                          <th scope="col" className="py-2 pr-3 font-medium">
+                            Producto
+                          </th>
+                          <th scope="col" className="py-2 pr-3 text-right font-medium">
+                            Costo
+                          </th>
+                          <th scope="col" className="py-2 pr-3 text-right font-medium">
+                            Precio
+                          </th>
+                          <th scope="col" className="py-2 pr-3 text-right font-medium">
+                            Margen
+                          </th>
+                          <th scope="col" className="py-2 pr-3 font-medium">
+                            Motivo
+                          </th>
+                          <th scope="col" className="py-2 font-medium">
+                            <span className="sr-only">Acción</span>
+                          </th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                      </thead>
+                      <tbody>
+                        {safety.report.items.map((item) => (
+                          <tr key={item.id} className="border-b border-border align-top">
+                            <td className="py-2 pr-3">
+                              <span className="font-medium">{item.product_title}</span>
+                              {item.sku && (
+                                <span className="block text-xs text-fg-muted">{item.sku}</span>
+                              )}
+                              <span className="block text-xs text-fg-muted">
+                                {SAFETY_ACTION_LABELS[item.action]}
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3 text-right tabular-nums">
+                              {m(item.unit_cost)}
+                            </td>
+                            <td className="py-2 pr-3 text-right tabular-nums">{m(item.price)}</td>
+                            <td className="py-2 pr-3 text-right tabular-nums">
+                              {signedBpsLabel(item.margin_bps)}
+                              <span className="block text-xs text-fg-muted">
+                                mínimo {signedBpsLabel(item.min_margin_bps)}
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3">{SAFETY_REASON_LABELS[item.reason]}</td>
+                            <td className="py-2">
+                              {canReactivate ? (
+                                <ReactivateProductButton
+                                  storeHandle={ctx.store.handle}
+                                  productId={item.product_id}
+                                  title={item.product_title}
+                                />
+                              ) : null}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </ReactivatedNotice>
             </>
           )}
         </section>

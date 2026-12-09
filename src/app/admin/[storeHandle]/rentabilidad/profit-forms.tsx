@@ -1,5 +1,7 @@
 "use client";
 
+import { createContext, type ReactNode, useContext, useState, useTransition } from "react";
+
 import { Button } from "@/ui/primitives/button";
 import { useSafeActionState } from "@/ui/use-safe-action-state";
 
@@ -163,6 +165,30 @@ export function SafetyMarginForm({
 }
 
 /** Reactivar un producto bajo el margen: siempre decisión del comerciante. */
+/**
+ * Al reactivar, la fila sale de la lista (ya no está bajo el margen) y con ella
+ * su botón: el resultado vive aquí, fuera de la fila, para que no desaparezca.
+ */
+type Notice = { ok: boolean; text: string } | null;
+const NoticeContext = createContext<(notice: Notice) => void>(() => undefined);
+
+export function ReactivatedNotice({ children }: { children: ReactNode }) {
+  const [notice, setNotice] = useState<Notice>(null);
+  return (
+    <NoticeContext.Provider value={setNotice}>
+      <p role="status" className="text-sm empty:hidden">
+        {notice?.ok ? notice.text : ""}
+      </p>
+      {notice && !notice.ok ? (
+        <p role="alert" className="text-sm text-danger">
+          {notice.text}
+        </p>
+      ) : null}
+      {children}
+    </NoticeContext.Provider>
+  );
+}
+
 export function ReactivateProductButton({
   storeHandle,
   productId,
@@ -172,22 +198,33 @@ export function ReactivateProductButton({
   productId: string;
   title: string;
 }) {
-  const [state, action, pending] = useSafeActionState<FormState, FormData>(
-    reactivateSafetyProduct.bind(null, storeHandle, productId),
-    {},
-  );
+  const report = useContext(NoticeContext);
+  const [pending, startTransition] = useTransition();
   return (
-    <form action={action} className="space-y-1">
-      <Button
-        type="submit"
-        size="sm"
-        variant="secondary"
-        loading={pending}
-        aria-label={`Reactivar ${title}`}
-      >
-        Reactivar
-      </Button>
-      <FormFeedback state={state} />
-    </form>
+    <Button
+      type="button"
+      size="sm"
+      variant="secondary"
+      loading={pending}
+      aria-label={`Reactivar ${title}`}
+      onClick={() =>
+        startTransition(async () => {
+          report(null);
+          let result: FormState;
+          try {
+            result = await reactivateSafetyProduct(storeHandle, productId, {}, new FormData());
+          } catch {
+            result = { error: "No se pudo reactivar. Intenta de nuevo." };
+          }
+          report(
+            result.ok
+              ? { ok: true, text: `Producto reactivado: ${title}.` }
+              : { ok: false, text: result.error ?? "No se pudo reactivar. Intenta de nuevo." },
+          );
+        })
+      }
+    >
+      Reactivar
+    </Button>
   );
 }
