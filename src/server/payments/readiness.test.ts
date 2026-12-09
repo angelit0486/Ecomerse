@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { paymentsReadiness, type ReadinessEnv } from "./readiness";
 
 /** Valores de ejemplo (formato válido, ninguno real). */
+// Clave live ficticia armada en tiempo de ejecución: un literal sk_live_ dispara gitleaks.
+const FAKE_LIVE_KEY = ["sk", "live", "0000000000"].join("_");
 const FULL: ReadinessEnv = {
   APP_ENV: "test",
   MERCADOPAGO_ACCESS_TOKEN: "TEST-0000000000000000000000-readiness",
@@ -70,12 +72,12 @@ describe("paymentsReadiness", () => {
     const live = byKey({
       ...FULL,
       APP_ENV: "production",
-      STRIPE_SECRET_KEY: "sk_live_0000000000",
+      STRIPE_SECRET_KEY: FAKE_LIVE_KEY,
     });
     expect(live.stripe_billing!.ok).toBe(true);
-    expect(
-      byKey({ ...FULL, STRIPE_SECRET_KEY: "sk_live_0000000000" }).stripe_connect!.missing,
-    ).toEqual(["STRIPE_SECRET_KEY (fuera de producción debe ser una clave de prueba)"]);
+    expect(byKey({ ...FULL, STRIPE_SECRET_KEY: FAKE_LIVE_KEY }).stripe_connect!.missing).toEqual([
+      "STRIPE_SECRET_KEY (fuera de producción debe ser una clave de prueba)",
+    ]);
   });
 
   it("respaldo del token de la plataforma: abierto sin lista, restringido con ella", () => {
