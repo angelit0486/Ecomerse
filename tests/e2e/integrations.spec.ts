@@ -30,7 +30,9 @@ test.beforeAll(async () => {
               values (${tenant.storeId}, ${p!.id}, ${`IG-${run}`}, 18900, '')`;
 });
 
-test("llave: se ve una vez, sirve en /api/v1 y deja de servir al revocarla", async ({ page }) => {
+test("llave una vez, /api/v1, revocación; destino y entrega simulada con reintento", async ({
+  page,
+}) => {
   await loginNewStaff(page, ownerEmail);
   const base = `/admin/${tenant.handle}`;
 
@@ -84,15 +86,10 @@ test("llave: se ve una vez, sirve en /api/v1 y deja de servir al revocarla", asy
   await page.getByRole("button", { name: "Confirmar revocar ERP del almacén" }).click();
   await expect(page.getByText("(revocada)")).toBeVisible();
   expect((await page.request.get("/api/v1/products", { headers: auth })).status()).toBe(401);
-});
 
-test("webhooks: destino y entrega simulada con reintento manual", async ({ page }) => {
-  await loginNewStaff(page, ownerEmail);
-  await admin`insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
-              values ('public_api', 'store', ${tenant.storeId}, true, 'e2e integraciones MM-007')
-              on conflict (flag_key, scope, scope_id) do update set enabled = true`;
-  const base = `/admin/${tenant.handle}/ajustes/integraciones`;
-  await page.goto(base);
+  // Webhooks: destino y entrega simulada con reintento manual (misma sesión: la
+  // dueña ya activó su verificación en dos pasos).
+  await page.goto(`${base}/ajustes/integraciones`);
 
   if (webhooksReady) {
     await page.getByLabel("Dirección (https)").fill("https://erp.ejemplo.com/pruva");
@@ -123,7 +120,7 @@ test("webhooks: destino y entrega simulada con reintento manual", async ({ page 
   await expect(deliveryRow).toContainText("Falló, se reintentará");
   await expect(deliveryRow).toContainText("503");
   await deliveryRow.getByRole("button", { name: "Reintentar" }).click();
-  await expect(deliveryRow.getByRole("status")).toContainText("Reintento en cola.");
+  await expect(page.getByRole("status").filter({ hasText: "Reintento en cola." })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("row").filter({ hasText: "Pedido pagado" })).toContainText(
     "En espera",

@@ -14,6 +14,7 @@ import {
   CreateKeyForm,
   EndpointActiveButton,
   RetryDeliveryButton,
+  RetryNotice,
   RevokeKeyButton,
 } from "./forms";
 
@@ -179,54 +180,56 @@ export default async function IntegrationsPage({ params }: Props) {
             Aún no hay entregas. Aparecerán cuando un pedido cambie de estado.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="p-2">Evento</th>
-                  <th className="p-2">Destino</th>
-                  <th className="p-2">Estado</th>
-                  <th className="p-2">Intentos</th>
-                  <th className="p-2">Respuesta</th>
-                  <th className="p-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {(deliveries.data ?? []).map((d) => (
-                  <tr key={d.id as string} className="border-b border-border">
-                    <td className="p-2">
-                      {EVENT_LABELS[d.event_type as string] ?? (d.event_type as string)}
-                    </td>
-                    <td className="max-w-48 truncate p-2">
-                      {endpointUrl.get(d.endpoint_id as string) ?? "—"}
-                    </td>
-                    <td className="p-2">
-                      {DELIVERY_STATUS_LABELS[d.status as string] ?? (d.status as string)}
-                      {d.status === "failed" ? (
-                        <span className="block text-fg-muted">
-                          Próximo: {fmt(d.next_attempt_at as string)}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="p-2">{d.attempts as number}</td>
-                    <td className="p-2">
-                      {(d.response_status as number | null) ??
-                        (d.last_error as string | null) ??
-                        "—"}
-                    </td>
-                    <td className="p-2">
-                      {d.status === "failed" || d.status === "dead" ? (
-                        <RetryDeliveryButton
-                          storeHandle={storeHandle}
-                          deliveryId={d.id as string}
-                        />
-                      ) : null}
-                    </td>
+          <RetryNotice>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border">
+                    <th className="p-2">Evento</th>
+                    <th className="p-2">Destino</th>
+                    <th className="p-2">Estado</th>
+                    <th className="p-2">Intentos</th>
+                    <th className="p-2">Respuesta</th>
+                    <th className="p-2" />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {(deliveries.data ?? []).map((d) => (
+                    <tr key={d.id as string} className="border-b border-border">
+                      <td className="p-2">
+                        {EVENT_LABELS[d.event_type as string] ?? (d.event_type as string)}
+                      </td>
+                      <td className="max-w-48 truncate p-2">
+                        {endpointUrl.get(d.endpoint_id as string) ?? "—"}
+                      </td>
+                      <td className="p-2">
+                        {DELIVERY_STATUS_LABELS[d.status as string] ?? (d.status as string)}
+                        {d.status === "failed" ? (
+                          <span className="block text-fg-muted">
+                            Próximo: {fmt(d.next_attempt_at as string)}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="p-2">{d.attempts as number}</td>
+                      <td className="p-2">
+                        {(d.response_status as number | null) ??
+                          (d.last_error as string | null) ??
+                          "—"}
+                      </td>
+                      <td className="p-2">
+                        {d.status === "failed" || d.status === "dead" ? (
+                          <RetryDeliveryButton
+                            storeHandle={storeHandle}
+                            deliveryId={d.id as string}
+                          />
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </RetryNotice>
         )}
       </section>
     </section>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, type ReactNode, useContext, useState, useTransition } from "react";
 
 import { API_SCOPE_OPTIONS, WEBHOOK_EVENT_OPTIONS } from "@/lib/integrations/validate";
 import { Button } from "@/ui/primitives/button";
@@ -192,6 +192,31 @@ export function EndpointActiveButton({
   );
 }
 
+/**
+ * Al reintentar, la entrega pasa a «En espera» y su fila ya no tiene botón: el
+ * resultado vive fuera de la fila para que no desaparezca (mismo patrón que
+ * «Reactivar» en Rentabilidad).
+ */
+type Notice = { ok: boolean; text: string } | null;
+const RetryNoticeContext = createContext<(notice: Notice) => void>(() => undefined);
+
+export function RetryNotice({ children }: { children: ReactNode }) {
+  const [notice, setNotice] = useState<Notice>(null);
+  return (
+    <RetryNoticeContext.Provider value={setNotice}>
+      <p role="status" className="text-sm empty:hidden">
+        {notice?.ok ? notice.text : ""}
+      </p>
+      {notice && !notice.ok ? (
+        <p role="alert" className="text-sm text-danger">
+          {notice.text}
+        </p>
+      ) : null}
+      {children}
+    </RetryNoticeContext.Provider>
+  );
+}
+
 export function RetryDeliveryButton({
   storeHandle,
   deliveryId,
@@ -199,16 +224,33 @@ export function RetryDeliveryButton({
   storeHandle: string;
   deliveryId: string;
 }) {
-  const [state, action, pending] = useSafeActionState<IntegrationState, FormData>(
-    retryWebhookDelivery.bind(null, storeHandle, deliveryId),
-    {},
-  );
+  const report = useContext(RetryNoticeContext);
+  const [pending, startTransition] = useTransition();
+  const failed = "No se pudo reintentar. Intenta de nuevo.";
   return (
-    <form action={action} className="flex items-center gap-2">
-      <Button type="submit" size="sm" variant="secondary" disabled={pending}>
-        Reintentar
-      </Button>
-      <FormFeedback state={state} />
-    </form>
+    <Button
+      type="button"
+      size="sm"
+      variant="secondary"
+      loading={pending}
+      onClick={() =>
+        startTransition(async () => {
+          report(null);
+          let result: IntegrationState;
+          try {
+            result = await retryWebhookDelivery(storeHandle, deliveryId, {});
+          } catch {
+            result = { error: failed };
+          }
+          report(
+            result.ok
+              ? { ok: true, text: result.message ?? "Reintento en cola." }
+              : { ok: false, text: result.error ?? failed },
+          );
+        })
+      }
+    >
+      Reintentar
+    </Button>
   );
 }
