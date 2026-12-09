@@ -54,14 +54,19 @@ export interface ApiRouteDeps {
   ipHash?: string;
 }
 
+const firstHop = (value: string | null) => (value ?? "").split(",")[0]?.trim() ?? "";
+
 /**
  * Hash de la IP como en el pago (`clientIpHash`): sha256 de
- * `ORDER_LINK_SECRET:ip`, nunca la IP en claro. Sin IP resoluble, "unknown"
- * (y la base lo manda al cubo compartido si el hash no tuviera la forma).
+ * `ORDER_LINK_SECRET:ip`, nunca la IP en claro. Supone el proxy de Vercel
+ * delante (docs/operacion/api-publica.md): prefiere `x-vercel-forwarded-for`,
+ * que el cliente no puede fijar, y cae a `x-forwarded-for`/`x-real-ip`. Sin IP
+ * resoluble, "unknown": todas esas solicitudes comparten un cubo.
  */
 export function requestIpHash(headers: Headers, secret: string): string {
   const ip =
-    (headers.get("x-forwarded-for") ?? "").split(",")[0]?.trim() ||
+    firstHop(headers.get("x-vercel-forwarded-for")) ||
+    firstHop(headers.get("x-forwarded-for")) ||
     headers.get("x-real-ip") ||
     "unknown";
   return createHash("sha256").update(`${secret}:${ip}`).digest("hex");

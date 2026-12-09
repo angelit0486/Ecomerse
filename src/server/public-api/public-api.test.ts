@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -232,6 +233,29 @@ describe("límites (MM-009)", () => {
     );
     expect(h({ "x-real-ip": "203.0.113.8" })).not.toBe(h({ "x-real-ip": "203.0.113.7" }));
     expect(h({})).toBe(h({ "x-forwarded-for": "" }));
+  });
+  it("prefiere x-vercel-forwarded-for sobre x-forwarded-for y x-real-ip", () => {
+    const h = (v: Record<string, string>) => requestIpHash(new Headers(v), "s".repeat(32));
+    const vercel = h({ "x-vercel-forwarded-for": "198.51.100.4" });
+    // Un x-forwarded-for fijado por el cliente no cambia el cubo si Vercel dio la IP.
+    expect(
+      h({
+        "x-vercel-forwarded-for": "198.51.100.4",
+        "x-forwarded-for": "203.0.113.7",
+        "x-real-ip": "203.0.113.8",
+      }),
+    ).toBe(vercel);
+    expect(h({ "x-vercel-forwarded-for": "198.51.100.4, 10.0.0.1" })).toBe(vercel);
+    // Vacío: cae a x-forwarded-for, luego a x-real-ip, luego a "unknown".
+    expect(h({ "x-vercel-forwarded-for": "", "x-forwarded-for": "203.0.113.7" })).toBe(
+      h({ "x-real-ip": "203.0.113.7" }),
+    );
+    expect(h({ "x-real-ip": "203.0.113.8" })).not.toBe(h({}));
+    expect(h({})).toBe(
+      createHash("sha256")
+        .update(`${"s".repeat(32)}:unknown`)
+        .digest("hex"),
+    );
   });
 });
 

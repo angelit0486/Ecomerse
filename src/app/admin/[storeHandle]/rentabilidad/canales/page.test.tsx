@@ -107,6 +107,16 @@ describe("Utilidad por canal", () => {
     expect(rows[1]!.textContent).toContain(m(1000));
   });
 
+  it("rotula la utilidad como de pedidos completos y explica la diferencia con los ingresos", async () => {
+    await renderPage();
+    expect(screen.getByRole("columnheader", { name: "Utilidad (pedidos completos)" })).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Los ingresos cuentan todos los pedidos; la utilidad solo los de costos completos.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("avisa los pedidos que quedan fuera de la neta", async () => {
     await renderPage();
     expect(screen.getByRole("status").textContent).toBe(

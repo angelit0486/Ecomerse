@@ -12,6 +12,9 @@ import type { JobHandler } from "@/server/jobs/types";
  * trabajo, con tope de lotes y respetando el tiempo de la ejecución.
  */
 export const MAX_RETENTION_BATCHES = 10;
+/** MM-011: tamaño de lote de system.purge_webhook_deliveries y tope de lotes por corrida. */
+export const WEBHOOK_PURGE_BATCH = 1_000;
+export const MAX_WEBHOOK_PURGE_BATCHES = 20;
 /** Margen antes del fin de la ejecución para no empezar un lote que no cabe. */
 const DEADLINE_MARGIN_MS = 5_000;
 
@@ -38,8 +41,23 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
       more = result.more;
       batches += 1;
     }
-    // MM-009: entregas de webhooks entregadas o muertas de más de 90 días (un lote de 1,000).
-    const [hooks] = await deps.db<{ n: number }[]>`select system.purge_webhook_deliveries() as n`;
+    // MM-009/MM-011: entregas de webhooks entregadas o muertas de más de 90 días. La
+    // función borra lotes de hasta 1,000: se repite mientras salga un lote lleno, con
+    // tope de lotes, y un fallo suyo no impide lo demás (solo se registra el código).
+    let webhookDeliveries: number | null = 0;
+    try {
+      for (let i = 0; i < MAX_WEBHOOK_PURGE_BATCHES; i += 1) {
+        const [r] = await deps.db<{ n: number }[]>`select system.purge_webhook_deliveries() as n`;
+        const n = r?.n ?? 0;
+        webhookDeliveries += n;
+        if (n < WEBHOOK_PURGE_BATCH) break;
+      }
+    } catch (error) {
+      log.warn("Purga de entregas de webhooks falló", {
+        code: (error as { code?: string } | null)?.code ?? "unknown",
+      });
+      webhookDeliveries = webhookDeliveries || null;
+    }
     // MM-010: apaga las funciones que la organización ya no tiene en su plan (nunca
     // enciende nada). Va aparte: si falla, la limpieza de arriba ya quedó hecha.
     let planFeaturesOff: number | null = null;
@@ -54,7 +72,7 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
     // Lo que quede lo toma la corrida de mañana (o la siguiente ejecución del día).
     log.info("Retención de datos aplicada", {
       ...total,
-      webhook_deliveries: hooks?.n ?? 0,
+      webhook_deliveries: webhookDeliveries,
       plan_features_off: planFeaturesOff,
       batches,
       pending: more,
