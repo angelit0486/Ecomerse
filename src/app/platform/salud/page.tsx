@@ -3,10 +3,15 @@ import Link from "next/link";
 import { requirePlatformRole } from "@/server/auth/platform";
 import { callRpc } from "@/server/db/rpc";
 import { serverEnv } from "@/server/env";
+import { AppError } from "@/server/errors";
 import { paymentsReadiness } from "@/server/payments/readiness";
 import { createSupabaseServerClient } from "@/server/supabase/server";
 import { describeIssue, healthSchema, type Health } from "@/lib/platform/health";
+import { opsSnapshotSchema, type OpsSnapshot } from "@/lib/platform/ops";
+import { log } from "@/server/observability/logger";
+import { errorFields } from "@/server/observability/errors";
 
+import { OpsHealthPanel } from "./ops-health";
 import { PaymentsReadinessPanel } from "./payments-readiness";
 
 export const metadata = { title: "Salud" };
@@ -53,6 +58,15 @@ export default async function HealthPage() {
   const health = healthSchema.parse(await callRpc(supabase, "platform_health"));
   const status = STATUS[health.status];
   const deadTypes = Object.entries(health.queue.dead_by_type);
+  // MM-012 B4: si el resumen operativo falla, la página sigue y la tarjeta lo dice.
+  // Solo dueño y administración de la plataforma (igual que platform_store_overview).
+  let ops: OpsSnapshot | "forbidden" | null = null;
+  try {
+    ops = opsSnapshotSchema.parse(await callRpc(supabase, "platform_ops_snapshot"));
+  } catch (error) {
+    if (error instanceof AppError && error.code === "forbidden") ops = "forbidden";
+    else log.warn("platform.ops_snapshot_failed", errorFields(error));
+  }
 
   const groups: { title: string; rows: [string, string | number][] }[] = [
     {
@@ -135,6 +149,8 @@ export default async function HealthPage() {
           </section>
         ))}
       </div>
+
+      <OpsHealthPanel snapshot={ops} />
 
       {/* Solo nombres de variables, nunca valores (MM-004). */}
       <PaymentsReadinessPanel readiness={paymentsReadiness(serverEnv())} />

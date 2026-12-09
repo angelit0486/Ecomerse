@@ -88,7 +88,11 @@ describe("reconciliación de pagos con la tienda", () => {
 
   it("tienda listada: consulta con el token de la plataforma", async () => {
     const { fetchImpl, provider } = setup(new Set([LISTED]));
-    await reconcileMercadoPagoPayments({ db: rows(LISTED), provider, log: { warn } as never });
+    await reconcileMercadoPagoPayments({
+      db: rows(LISTED),
+      provider,
+      log: { warn, info: vi.fn() } as never,
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(bearer(fetchImpl)).toBe(`Bearer ${PLATFORM}`);
     expect(warn).not.toHaveBeenCalledWith("payment.reconcile_failed", expect.anything());
@@ -99,7 +103,7 @@ describe("reconciliación de pagos con la tienda", () => {
     const n = await reconcileMercadoPagoPayments({
       db: rows(UNLISTED),
       provider,
-      log: { warn } as never,
+      log: { warn, info: vi.fn() } as never,
     });
     expect(n).toBe(0);
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -108,13 +112,21 @@ describe("reconciliación de pagos con la tienda", () => {
 
   it("sin la variable nada cambia: usa el token de la plataforma", async () => {
     const { fetchImpl, provider } = setup(null);
-    await reconcileMercadoPagoPayments({ db: rows(UNLISTED), provider, log: { warn } as never });
+    await reconcileMercadoPagoPayments({
+      db: rows(UNLISTED),
+      provider,
+      log: { warn, info: vi.fn() } as never,
+    });
     expect(bearer(fetchImpl)).toBe(`Bearer ${PLATFORM}`);
   });
 
   it("una base anterior sin store_id en account sigue funcionando sin la variable", async () => {
     const { fetchImpl, provider } = setup(null);
-    await reconcileMercadoPagoPayments({ db: rows(undefined), provider, log: { warn } as never });
+    await reconcileMercadoPagoPayments({
+      db: rows(undefined),
+      provider,
+      log: { warn, info: vi.fn() } as never,
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
@@ -146,7 +158,7 @@ describe("reconciliación de reembolsos con la tienda", () => {
     const { fetchImpl, provider } = setup(new Set([LISTED]));
     await reconcileRefunds({
       db: rows(LISTED),
-      log: { warn } as never,
+      log: { warn, info: vi.fn() } as never,
       mercadopago: () => provider,
     });
     expect(fetchImpl).toHaveBeenCalled();
@@ -157,7 +169,7 @@ describe("reconciliación de reembolsos con la tienda", () => {
     const { fetchImpl, provider } = setup(new Set([LISTED]));
     const n = await reconcileRefunds({
       db: rows(UNLISTED),
-      log: { warn } as never,
+      log: { warn, info: vi.fn() } as never,
       mercadopago: () => provider,
     });
     expect(n).toBe(0);

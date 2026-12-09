@@ -4,7 +4,7 @@
  */
 
 const SENSITIVE_KEY =
-  /(pass(word)?|secret|token|authorization|cookie|api[-_]?key|private[-_]?key|credential|signature|session|email|phone|address|card|cvv)/i;
+  /(pass(word)?|secret|token|authorization|cookie|api[-_]?key|private[-_]?key|credential|signature|session|email|phone|address|card|cvv|payload|body)/i;
 
 // Nombres de personas e IP (auditoría SEC-09). Solo claves explícitas: `name` a
 // secas también es el nombre de una tienda, un producto o un trabajo.
@@ -20,6 +20,10 @@ const STRING_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   // Credenciales embebidas en URLs (postgres://usuario:clave@host).
   [/([a-z][a-z0-9+.-]*:\/\/[^:/\s@]+:)[^@\s]+@/gi, "$1[redactado]@"],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redactado]"],
+  // Llaves con prefijo conocido (MM-012): API de PRUVA, secreto de webhooks y Stripe.
+  [/\bpruva_[A-Za-z0-9_]{6,}/g, "pruva_[redactado]"],
+  [/\bwhsec_[A-Za-z0-9+/=_-]{6,}/g, "whsec_[redactado]"],
+  [/\b(sk|rk)_(live|test)_[A-Za-z0-9]{6,}/g, "$1_$2_[redactado]"],
   [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[jwt]"],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
   // Tokens en la query de una URL: enlace de pedido (?t=), códigos OAuth, state.

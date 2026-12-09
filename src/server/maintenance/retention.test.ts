@@ -7,6 +7,7 @@ import { createLogger } from "@/server/observability/logger";
 import {
   createRetentionHandlers,
   MAX_RETENTION_BATCHES,
+  MAX_PLAN_RECONCILE_BATCHES,
   MAX_WEBHOOK_PURGE_BATCHES,
   type RetentionResult,
 } from "./retention";
@@ -35,19 +36,33 @@ function result(over: Partial<RetentionResult> = {}): RetentionResult {
 /** Base falsa: cada llamada a system.purge_retention devuelve el siguiente lote. */
 function fakeDb(
   batches: RetentionResult[],
-  opts: { planFails?: boolean; hookBatches?: number[]; hooksFail?: boolean } = {},
+  opts: {
+    planFails?: boolean;
+    planBatches?: number[];
+    hookBatches?: number[];
+    hooksFail?: boolean;
+    retentionFails?: boolean;
+    beatsFail?: boolean;
+  } = {},
 ) {
   const queries: string[] = [];
   const hooks: string[] = [];
   const plans: string[] = [];
-  const db = ((strings: TemplateStringsArray) => {
+  const beats: string[] = [];
+  const db = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join("?");
+    // MM-012: latidos de cada tarea (nunca cuentan como consultas de la limpieza).
+    if (sql.includes("ops_heartbeat")) {
+      beats.push(`${String(values[0])}:${String(values[1])}`);
+      return opts.beatsFail ? Promise.reject(new Error("latido caído")) : Promise.resolve([]);
+    }
     // MM-010: el ajuste de funciones por plan, una vez por corrida y aislado.
     if (sql.includes("reconcile_plan_features")) {
       plans.push(sql);
-      return opts.planFails
-        ? Promise.reject(Object.assign(new Error("boom"), { code: "57014" }))
-        : Promise.resolve([{ n: 2 }]);
+      if (opts.planFails)
+        return Promise.reject(Object.assign(new Error("boom"), { code: "57014" }));
+      const n = opts.planBatches ? (opts.planBatches[plans.length - 1] ?? 0) : 2;
+      return Promise.resolve([{ n }]);
     }
     // MM-009: la purga de entregas de webhooks va aparte, una vez por corrida.
     if (sql.includes("purge_webhook_deliveries")) {
@@ -58,10 +73,12 @@ function fakeDb(
       return Promise.resolve([{ n }]);
     }
     queries.push(sql);
+    if (opts.retentionFails)
+      return Promise.reject(Object.assign(new Error("valor secreto"), { code: "53300" }));
     const r = batches[queries.length - 1] ?? result();
     return Promise.resolve([{ r }]);
   }) as unknown as Sql;
-  return { db, queries, hooks, plans };
+  return { db, queries, hooks, plans, beats };
 }
 
 async function run(db: Sql, deadline = Date.now() + 60_000) {
@@ -119,7 +136,7 @@ describe("data.retention (ADR-060)", () => {
     const { db, plans } = fakeDb([result()]);
     const log = await run(db);
     expect(plans).toHaveLength(1);
-    expect(plans[0]).toContain("system.reconcile_plan_features(500)");
+    expect(plans[0]).toContain("system.reconcile_plan_features(");
     expect(log).toContain('"plan_features_off":2');
   });
 
@@ -162,5 +179,69 @@ describe("data.retention (ADR-060)", () => {
   it("una respuesta inesperada de la base falla el trabajo (se reintenta)", async () => {
     const db = (() => Promise.resolve([{ r: { jobs: "x" } }])) as unknown as Sql;
     await expect(run(db)).rejects.toThrow();
+  });
+});
+
+describe("data.retention: tareas independientes (MM-012 A.3)", () => {
+  it("el ajuste por plan se repite hasta vaciarse, con tope de 20 lotes", async () => {
+    const a = fakeDb([result()], { planBatches: [500, 500, 12] });
+    expect(await run(a.db)).toContain('"plan_features_off":1012');
+    expect(a.plans).toHaveLength(3);
+    const b = fakeDb([result()], { planBatches: Array(30).fill(500) });
+    await run(b.db);
+    expect(b.plans).toHaveLength(MAX_PLAN_RECONCILE_BATCHES);
+  });
+
+  it("si la limpieza principal falla, la purga y el ajuste corren igual y el job se reintenta", async () => {
+    const { db, hooks, plans, beats } = fakeDb([], { retentionFails: true });
+    const lines: string[] = [];
+    const handler = new Map(createRetentionHandlers({ db })).get("data.retention")!;
+    await expect(
+      handler(job, {
+        log: createLogger({ sink: (l) => lines.push(l) }),
+        deadline: Date.now() + 60_000,
+      }),
+    ).rejects.toMatchObject({ code: "53300" });
+    expect(hooks).toHaveLength(1);
+    expect(plans).toHaveLength(1);
+    expect(beats).toEqual([
+      "data.retention:false",
+      "webhooks.purge:true",
+      "plan_features.reconcile:true",
+    ]);
+    const log = lines.join("\n");
+    expect(log).toContain('"error_code":"53300"');
+    expect(log).not.toContain("valor secreto");
+  });
+
+  it("cada tarea deja su latido y una línea de contadores con el mismo formato", async () => {
+    const { db, beats } = fakeDb([result({ carts: 3 })]);
+    const log = await run(db);
+    expect(beats).toEqual([
+      "data.retention:true",
+      "webhooks.purge:true",
+      "plan_features.reconcile:true",
+    ]);
+    const counters = log
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l.msg === "maintenance.task.completed");
+    expect(counters.map((c) => c.task)).toEqual([
+      "data.retention",
+      "webhooks.purge",
+      "plan_features.reconcile",
+    ]);
+    for (const c of counters)
+      expect(Object.keys(c)).toEqual(
+        expect.arrayContaining(["task", "processed", "failed", "skipped", "duration_ms"]),
+      );
+  });
+
+  it("un latido que falla no cambia el resultado de la limpieza", async () => {
+    const { db, queries } = fakeDb([result({ jobs: 2 })], { beatsFail: true });
+    const log = await run(db);
+    expect(queries).toHaveLength(1);
+    expect(log).toContain("Retención de datos aplicada");
+    expect(log).toContain('"jobs":2');
   });
 });

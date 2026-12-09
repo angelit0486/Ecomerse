@@ -2,6 +2,13 @@ import { z } from "zod";
 
 import type { Sql } from "@/server/db/role-clients";
 import type { JobHandler } from "@/server/jobs/types";
+import { errorFields } from "@/server/observability/errors";
+import {
+  recordHeartbeat,
+  type HeartbeatTask,
+  type RunCounters,
+} from "@/server/observability/heartbeat";
+import type { Logger } from "@/server/observability/logger";
 
 /**
  * ADR-060: limpieza diaria de datos (`data.retention`, que encola
@@ -28,55 +35,113 @@ const resultSchema = z.object({
 });
 export type RetentionResult = z.infer<typeof resultSchema>;
 
+/** MM-012 A.3: lote de system.reconcile_plan_features y tope de lotes por corrida. */
+export const PLAN_RECONCILE_BATCH = 500;
+export const MAX_PLAN_RECONCILE_BATCHES = 20;
+
+type TaskOutcome = { ok: true; count: number } | { ok: false; count: number; code: string };
+
+/**
+ * MM-012 A.3: las tres tareas del job diario son independientes. Cada una corre
+ * en su propio try/catch aunque otra falle, deja su latido (system.ops_heartbeats)
+ * y una línea de contadores con el mismo formato.
+ */
 export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHandler]> {
+  const task = async (
+    log: Logger,
+    name: HeartbeatTask,
+    fn: () => Promise<{ count: number; skipped?: number }>,
+  ): Promise<TaskOutcome> => {
+    const started = Date.now();
+    let outcome: TaskOutcome;
+    let skipped = 0;
+    try {
+      const r = await fn();
+      skipped = r.skipped ?? 0;
+      outcome = { ok: true, count: r.count };
+    } catch (error) {
+      outcome = { ok: false, count: 0, code: errorFields(error).error_code };
+    }
+    await recordHeartbeat(deps.db, name, {
+      ok: outcome.ok,
+      count: outcome.count,
+      errorCode: outcome.ok ? null : outcome.code,
+    });
+    const counters: RunCounters = {
+      task: name,
+      processed: outcome.count,
+      failed: outcome.ok ? 0 : 1,
+      skipped,
+      duration_ms: Date.now() - started,
+    };
+    if (outcome.ok) log.info("maintenance.task.completed", counters);
+    else log.warn("maintenance.task.failed", { ...counters, error_code: outcome.code });
+    return outcome;
+  };
+
   const run: JobHandler = async (_job, { log, deadline }) => {
     const total = { jobs: 0, import_jobs: 0, import_rows: 0, notifications: 0, carts: 0 };
     let batches = 0;
     let more = true;
-    while (more && batches < MAX_RETENTION_BATCHES) {
-      if (batches > 0 && Date.now() > deadline - DEADLINE_MARGIN_MS) break;
-      const [row] = await deps.db<{ r: unknown }[]>`select system.purge_retention() as r`;
-      const result = resultSchema.parse(row?.r);
-      for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += result[key];
-      more = result.more;
-      batches += 1;
-    }
+    let retentionError: unknown = null;
+    const retention = await task(log, "data.retention", async () => {
+      try {
+        while (more && batches < MAX_RETENTION_BATCHES) {
+          if (batches > 0 && Date.now() > deadline - DEADLINE_MARGIN_MS) break;
+          const [row] = await deps.db<{ r: unknown }[]>`select system.purge_retention() as r`;
+          const result = resultSchema.parse(row?.r);
+          for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += result[key];
+          more = result.more;
+          batches += 1;
+        }
+      } catch (error) {
+        retentionError = error;
+        throw error;
+      }
+      return { count: Object.values(total).reduce((a, b) => a + b, 0), skipped: more ? 1 : 0 };
+    });
+
     // MM-009/MM-011: entregas de webhooks entregadas o muertas de más de 90 días. La
     // función borra lotes de hasta 1,000: se repite mientras salga un lote lleno, con
     // tope de lotes, y un fallo suyo no impide lo demás (solo se registra el código).
-    let webhookDeliveries: number | null = 0;
-    try {
+    let purged = 0;
+    const hooks = await task(log, "webhooks.purge", async () => {
       for (let i = 0; i < MAX_WEBHOOK_PURGE_BATCHES; i += 1) {
         const [r] = await deps.db<{ n: number }[]>`select system.purge_webhook_deliveries() as n`;
         const n = r?.n ?? 0;
-        webhookDeliveries += n;
+        purged += n;
         if (n < WEBHOOK_PURGE_BATCH) break;
       }
-    } catch (error) {
-      log.warn("Purga de entregas de webhooks falló", {
-        code: (error as { code?: string } | null)?.code ?? "unknown",
-      });
-      webhookDeliveries = webhookDeliveries || null;
-    }
-    // MM-010: apaga las funciones que la organización ya no tiene en su plan (nunca
-    // enciende nada). Va aparte: si falla, la limpieza de arriba ya quedó hecha.
-    let planFeaturesOff: number | null = null;
-    try {
-      const [r] = await deps.db<{ n: number }[]>`select system.reconcile_plan_features(500) as n`;
-      planFeaturesOff = r?.n ?? 0;
-    } catch (error) {
-      log.warn("Ajuste de funciones por plan falló", {
-        code: (error as { code?: string } | null)?.code ?? "unknown",
-      });
-    }
+      return { count: purged };
+    });
+    if (!hooks.ok) log.warn("Purga de entregas de webhooks falló", { code: hooks.code });
+
+    // MM-010/MM-012: apaga las funciones que la organización ya no tiene en su plan
+    // (nunca enciende nada), por lotes hasta vaciarse, aunque lo anterior falle.
+    let planOff = 0;
+    const plans = await task(log, "plan_features.reconcile", async () => {
+      for (let i = 0; i < MAX_PLAN_RECONCILE_BATCHES; i += 1) {
+        const [r] = await deps.db<{ n: number }[]>`
+          select system.reconcile_plan_features(${PLAN_RECONCILE_BATCH}) as n`;
+        const n = r?.n ?? 0;
+        planOff += n;
+        if (n < PLAN_RECONCILE_BATCH) break;
+      }
+      return { count: planOff };
+    });
+    if (!plans.ok) log.warn("Ajuste de funciones por plan falló", { code: plans.code });
+
     // Lo que quede lo toma la corrida de mañana (o la siguiente ejecución del día).
     log.info("Retención de datos aplicada", {
       ...total,
-      webhook_deliveries: webhookDeliveries,
-      plan_features_off: planFeaturesOff,
+      webhook_deliveries: hooks.ok ? purged : purged || null,
+      plan_features_off: plans.ok ? planOff : planOff || null,
       batches,
       pending: more,
     });
+    // La limpieza principal conserva su contrato: si falló, el job se reintenta
+    // (las otras dos tareas ya corrieron y son idempotentes).
+    if (!retention.ok) throw retentionError;
   };
   return [["data.retention", run]];
 }

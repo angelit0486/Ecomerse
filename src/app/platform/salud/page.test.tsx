@@ -11,17 +11,25 @@ const requirePlatformRole = vi.fn(async () => "owner");
 vi.mock("@/server/env", () => ({ serverEnv: () => env }));
 vi.mock("@/server/auth/platform", () => ({ requirePlatformRole }));
 vi.mock("@/server/supabase/server", () => ({ createSupabaseServerClient: async () => ({}) }));
+let opsSnapshot: unknown = null;
 vi.mock("@/server/db/rpc", () => ({
-  callRpc: async () => ({
-    checked_at: "2026-12-09T00:00:00Z",
-    status: "ok",
-    issues: [],
-    queue: { oldest_ready_seconds: 0, stuck: 0, dead_24h: 0, dead_by_type: {} },
-    payments: { events_24h: 0, events_failed_24h: 0, webhooks_rejected_24h: 0, open_over_2h: 0 },
-    emails: { sent_24h: 0, suppressed_24h: 0 },
-    orders_24h: 0,
-  }),
+  callRpc: async (_c: unknown, name: string) => {
+    if (name === "platform_ops_snapshot") {
+      if (opsSnapshot instanceof Error) throw opsSnapshot;
+      return opsSnapshot;
+    }
+    return health;
+  },
 }));
+const health = {
+  checked_at: "2026-12-09T00:00:00Z",
+  status: "ok",
+  issues: [],
+  queue: { oldest_ready_seconds: 0, stuck: 0, dead_24h: 0, dead_by_type: {} },
+  payments: { events_24h: 0, events_failed_24h: 0, webhooks_rejected_24h: 0, open_over_2h: 0 },
+  emails: { sent_24h: 0, suppressed_24h: 0 },
+  orders_24h: 0,
+};
 
 const { default: HealthPage } = await import("./page");
 
@@ -49,6 +57,7 @@ beforeEach(() => {
   env.APP_ENV = "test";
   env.EMAIL_PROVIDER = "resend";
   requirePlatformRole.mockClear();
+  opsSnapshot = null;
 });
 
 describe("salud: preparación de cobros", () => {
@@ -84,5 +93,85 @@ describe("salud: preparación de cobros", () => {
     }
     expect(page).toContain("Falta <code>MERCADOPAGO_PLATFORM_STORE_IDS</code>");
     expect(page).toContain("cuenta de la plataforma");
+  });
+});
+
+/** Resumen operativo de ejemplo (MM-012 B4): solo agregados, sin ids. */
+function snapshot(over: Record<string, unknown> = {}) {
+  return {
+    generated_at: "2026-12-09T00:00:00Z",
+    checks: [
+      { check: "jobs.overdue", status: "ok", detail_code: "ok" },
+      { check: "payments.events", status: "ok", detail_code: "ok" },
+    ],
+    jobs: {
+      by_status: { pending: 3, failed: 1, running: 0, dead_24h: 0 },
+      by_type: { "webhook.deliver": 2 },
+      oldest_overdue_seconds: null,
+    },
+    webhook_deliveries: { pending: 2, failed: 0, dead: 0, oldest_overdue_seconds: null },
+    payment_events: { unprocessed: 0, processing_failed: 0, oldest_unprocessed_seconds: null },
+    payments: { pending_over_30m: 0, payments_without_real_fee: 4 },
+    heartbeats: [
+      {
+        task: "jobs.runner",
+        runs: 10,
+        failures: 0,
+        last_count: 2,
+        last_error_code: null,
+        last_run_seconds: 120,
+        last_ok_seconds: 120,
+      },
+    ],
+    ...over,
+  };
+}
+
+describe("salud: tarjeta Operación (MM-012 B4)", () => {
+  it("con todo en orden: chequeos, latidos y conteos", async () => {
+    opsSnapshot = snapshot();
+    const page = await html();
+    expect(page).toContain("Operación");
+    expect(page).toContain("Todos los chequeos están en orden.");
+    expect(page).toContain("Ejecutor de trabajos");
+    expect(page).toContain("hace 2 min");
+    expect(page).toContain("Pagos sin comisión real (30 días)");
+  });
+
+  it("sin datos todavía: lo dice en lugar de dejar la tarjeta vacía", async () => {
+    opsSnapshot = snapshot({ checks: [], heartbeats: [] });
+    const page = await html();
+    expect(page).toContain("Todavía no hay chequeos que mostrar.");
+    expect(page).toContain("Ninguna tarea ha dejado latido todavía.");
+  });
+
+  it("con un chequeo degradado y otro en falla: los traduce al español", async () => {
+    opsSnapshot = snapshot({
+      checks: [
+        { check: "jobs.dead", status: "degraded", detail_code: "jobs_dead_24h" },
+        { check: "payments.events", status: "fail", detail_code: "events_unprocessed_1h" },
+      ],
+    });
+    const page = await html();
+    expect(page).toContain("2 de 2 chequeos necesitan revisión.");
+    expect(page).toContain("Trabajos fallidos en 24 h: Revisar");
+    expect(page).toContain("Avisos de pago: Falla");
+    expect(page).toContain("Hay avisos de pago sin procesar desde hace más de una hora.");
+    expect(page).not.toContain("events_unprocessed_1h<");
+  });
+
+  it("soporte de plataforma (sin acceso al resumen) ve un aviso, no un error", async () => {
+    const { AppError } = await import("@/server/errors");
+    opsSnapshot = new AppError("forbidden");
+    const page = await html();
+    expect(page).toContain("lo ven dueño y administración de la plataforma");
+    expect(page).not.toContain("No se pudo leer el estado de la operación.");
+  });
+
+  it("si el resumen falla, la página sigue y lo dice", async () => {
+    opsSnapshot = new Error("permission denied");
+    const page = await html();
+    expect(page).toContain("No se pudo leer el estado de la operación.");
+    expect(page).toContain("Preparación de cobros");
   });
 });

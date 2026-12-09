@@ -82,3 +82,61 @@ describe("recordProcessorFee (MM-008)", () => {
     expect(JSON.stringify(lines)).not.toContain("1891");
   });
 });
+
+describe("recordProcessorFee con consulta aparte (MM-012 A.2)", () => {
+  it("pago aprobado sin comisión: la pide con lookup y la guarda", async () => {
+    const { db, calls } = fakeDb(async () => [{ r: true }]);
+    const { log } = capture();
+    const lookup = vi.fn(async () => ({ amount: 777, currency: "MXN" }));
+    await recordProcessorFee(db, log, {
+      storeId: STORE,
+      paymentId: PAYMENT,
+      source: "stripe",
+      payment: { status: "succeeded", processorFee: null },
+      lookup,
+    });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(calls[0]!.slice(1)).toEqual([STORE, PAYMENT, 777, "MXN", "stripe"]);
+  });
+
+  it.each(["pending", "failed", "expired"] as const)(
+    "pago %s: no consulta la comisión",
+    async (status) => {
+      const { db, calls } = fakeDb(async () => [{ r: true }]);
+      const { log } = capture();
+      const lookup = vi.fn(async () => ({ amount: 777, currency: "MXN" }));
+      await recordProcessorFee(db, log, {
+        storeId: STORE,
+        paymentId: PAYMENT,
+        source: "stripe",
+        payment: { status, processorFee: null },
+        lookup,
+      });
+      expect(lookup).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("si lookup lanza o devuelve null, no lanza ni llama a la base", async () => {
+    for (const lookup of [
+      async () => {
+        throw new Error("boom sk_test_secreto");
+      },
+      async () => null,
+    ]) {
+      const { db, calls } = fakeDb(async () => [{ r: true }]);
+      const { log, lines } = capture();
+      await expect(
+        recordProcessorFee(db, log, {
+          storeId: STORE,
+          paymentId: PAYMENT,
+          source: "stripe",
+          payment: { status: "succeeded", processorFee: null },
+          lookup,
+        }),
+      ).resolves.toBeUndefined();
+      expect(calls).toHaveLength(0);
+      expect(JSON.stringify(lines)).not.toContain("secreto");
+    }
+  });
+});
