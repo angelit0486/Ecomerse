@@ -128,6 +128,7 @@ describe("montos y estados", () => {
       currency: "MXN",
       externalReference: "ref",
       method: "credit_card",
+      processorFee: null,
     });
     expect(
       normalizeMercadoPagoPayment({
@@ -143,6 +144,54 @@ describe("montos y estados", () => {
     expect(normalizeMercadoPagoPayment({ ...base, status: "charged_back" }).status).toBe(
       "refunded",
     );
+  });
+
+  it("comisión real (MM-008): suma solo lo que paga quien cobra; nunca inventa", () => {
+    const base: MercadoPagoPayment = {
+      id: 7,
+      status: "approved",
+      transaction_amount: 1000,
+      currency_id: "mxn",
+      external_reference: "r",
+    };
+    expect(
+      normalizeMercadoPagoPayment({
+        ...base,
+        fee_details: [
+          { type: "mercadopago_fee", fee_payer: "collector", amount: 34.9 },
+          { type: "financing_fee", fee_payer: "payer", amount: 50 },
+          { type: "application_fee", fee_payer: "collector", amount: 5.1 },
+        ],
+      }).processorFee,
+    ).toEqual({ amount: 4000, currency: "MXN" });
+    // Sin renglones: no hay dato (null), no un cero inventado.
+    expect(normalizeMercadoPagoPayment(base).processorFee).toBeNull();
+    expect(normalizeMercadoPagoPayment({ ...base, fee_details: null }).processorFee).toBeNull();
+    // Lista vacía o solo del comprador: la tienda no pagó comisión.
+    expect(normalizeMercadoPagoPayment({ ...base, fee_details: [] }).processorFee).toEqual({
+      amount: 0,
+      currency: "MXN",
+    });
+    // Un monto ilegible (toCents → -1) anula la comisión completa.
+    for (const amount of [1.234, -1, Number.NaN, "3" as unknown as number, undefined]) {
+      expect(
+        normalizeMercadoPagoPayment({
+          ...base,
+          fee_details: [
+            { fee_payer: "collector", amount: 10 },
+            { fee_payer: "collector", amount },
+          ],
+        }).processorFee,
+      ).toBeNull();
+    }
+    // Sin moneda válida, tampoco.
+    expect(
+      normalizeMercadoPagoPayment({
+        ...base,
+        currency_id: "",
+        fee_details: [{ fee_payer: "collector", amount: 1 }],
+      }).processorFee,
+    ).toBeNull();
   });
 
   it("distingue contracargo de reembolso hecho en Mercado Pago (ADR-043)", () => {

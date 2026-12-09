@@ -95,6 +95,12 @@ export interface NormalizedPayment {
    * contracargo del comprador o reembolso hecho desde el panel del proveedor.
    */
   reversal?: "chargeback" | "refund";
+  /**
+   * Comisión que el procesador dice haber cobrado por este pago (MM-008), en
+   * centavos enteros y en la moneda que reporta. `null` si no la reporta o no
+   * se pudo leer con certeza: nunca se estima aquí.
+   */
+  processorFee?: { amount: number; currency: string } | null;
 }
 
 export type WebhookVerification =

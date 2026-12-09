@@ -44,6 +44,12 @@ export const profitReportSchema = z.object({
     })
     .nullable()
     .default(null),
+  // MM-008: comisión real del procesador (interruptor `real_payment_fees`).
+  // `payment_fees` sigue siendo el total usado (real + estimada); un reporte
+  // anterior no trae estas claves y se ve como «todo estimado».
+  payment_fees_actual: cents.default(0),
+  payments_with_actual_fee: z.number().int().default(0),
+  payments_with_estimated_fee: z.number().int().default(0),
   products: z.array(
     z.object({
       product_id: z.string().nullable(),
@@ -64,6 +70,7 @@ export const profitReportSchema = z.object({
       other_refunds: cents,
       profit: cents.nullable(),
       payment_fee: cents.default(0),
+      payment_fee_actual: cents.nullable().default(null),
       shipping_cost: cents.nullable().default(null),
       net_profit: cents.nullable().default(null),
     }),
@@ -177,6 +184,23 @@ export function profitNotes(
     );
   }
   return notes;
+}
+
+/**
+ * Origen de la comisión (MM-008, solo con `real_payment_fees`): cuántos pagos
+ * traen la comisión que cobró el procesador y cuántos usan la estimada. Sin
+ * pagos en el periodo no hay nada que decir (null).
+ */
+export function feeSourceNote(r: ProfitReport): string | null {
+  const real = r.payments_with_actual_fee;
+  const total = real + r.payments_with_estimated_fee;
+  if (total <= 0) return null;
+  if (real === total) {
+    return total === 1
+      ? "El pago tiene la comisión real del procesador."
+      : `Los ${total} pagos tienen la comisión real del procesador.`;
+  }
+  return `${real} de ${total} pagos con comisión real; el resto, estimada.`;
 }
 
 /** Aviso de pedidos sin costo de envío capturado (null si no falta ninguno). */

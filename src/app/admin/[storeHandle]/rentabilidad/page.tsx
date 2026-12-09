@@ -11,6 +11,7 @@ import {
   minusDays,
   missingCostNote,
   missingProductCostNote,
+  feeSourceNote,
   missingShippingNote,
   netBasisLabel,
   netProfitView,
@@ -97,6 +98,11 @@ export default async function ProfitPage({
   const shippingNote = missingShippingNote(report);
   const productCostNote = missingProductCostNote(report);
   const net = netProfitView(report);
+  // MM-008: con la comisión real, la tarjeta dice cuántos pagos son reales.
+  const realFees = await panelFlagEnabled(supabase, ctx.store.id, "real_payment_fees");
+  const feeSource = realFees ? feeSourceNote(report) : null;
+  const allFeesReal =
+    realFees && report.payments_with_estimated_fee === 0 && report.payments_with_actual_fee > 0;
   // La comisión es un ajuste de la tienda (store.update); el reporte ya exige ver costos.
   const canEditFee = hasPermission(ctx, "store.update");
   const feeForm = canEditFee ? (
@@ -234,13 +240,18 @@ export default async function ProfitPage({
             )}
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
               <div className="rounded-md border border-border p-4">
-                <dt className="text-[13px] text-fg-muted">Comisiones (estimadas)</dt>
+                <dt className="text-[13px] text-fg-muted">
+                  {realFees ? "Comisiones" : "Comisiones (estimadas)"}
+                </dt>
                 <dd className="mt-1 text-xl font-semibold tabular-nums">{m(net.paymentFees)}</dd>
-                <dd className="mt-1 text-[13px] text-fg-muted">
-                  {report.payment_fee_configured
-                    ? `${bpsLabel(report.payment_fee_bps)} + ${m(report.payment_fee_fixed)} por pago.`
-                    : "Sin configurar: escribe abajo lo que te cobra tu medio de pago."}
-                </dd>
+                {feeSource && <dd className="mt-1 text-[13px] text-fg-muted">{feeSource}</dd>}
+                {!allFeesReal && (
+                  <dd className="mt-1 text-[13px] text-fg-muted">
+                    {report.payment_fee_configured
+                      ? `${realFees ? "Estimada: " : ""}${bpsLabel(report.payment_fee_bps)} + ${m(report.payment_fee_fixed)} por pago.`
+                      : "Sin configurar: escribe abajo lo que te cobra tu medio de pago."}
+                  </dd>
+                )}
               </div>
               <div className="rounded-md border border-border p-4">
                 <dt className="text-[13px] text-fg-muted">Envío (costo real)</dt>

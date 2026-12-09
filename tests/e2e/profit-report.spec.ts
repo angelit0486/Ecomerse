@@ -22,6 +22,7 @@ let tenant: Awaited<ReturnType<typeof createTenant>>;
 let ownerId: string;
 let variantId: string;
 let orderId: string;
+let paymentId: string;
 
 async function asOwner<T>(work: (sql: typeof admin) => Promise<T>): Promise<T> {
   return (await admin.begin(async (sql) => {
@@ -85,6 +86,7 @@ test.beforeAll(async () => {
        ${createHash("sha256").update(randomBytes(32)).digest()}) as r`;
   await admin`select app.confirm_order_payment(${o!.r.payment.id}, 'system', 'manual')`;
   orderId = o!.r.order_id;
+  paymentId = o!.r.payment.id;
   // El pago se registra como de pasarela (simulada) para que lleve comisión; los
   // pagos manuales no la llevan. Solo cambia la etiqueta del proveedor.
   await admin.begin(async (sql) => {
@@ -166,6 +168,48 @@ test("rentabilidad: apagada no aparece; utilidad con el costo del día de la ven
   await expect(netCard("Utilidad neta")).toHaveText("$119.24");
   await expect(neta.getByRole("status")).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
+
+  // ---- Comisión real del procesador (MM-008). La pasarela simulada pasa a ser
+  // Stripe y avisa que cobró $12.00 (lo que haría el webhook con el interruptor).
+  const toggle = async (on: boolean) => {
+    const name = "Comisión real del procesador";
+    await page.goto(`${base}/ajustes/funciones`);
+    await page
+      .getByRole("form", { name })
+      .getByRole("button", { name: `${on ? "Encender" : "Apagar"} ${name.toLowerCase()}` })
+      .click();
+    await expect(
+      page.getByRole("status").filter({ hasText: `${name}: ${on ? "encendida" : "apagada"}.` }),
+    ).toBeVisible();
+  };
+  await admin.begin(async (sql) => {
+    await sql`set local session_replication_role = replica`;
+    await sql`update public.payments set provider = 'stripe' where id = ${paymentId}`;
+  });
+  const record = async () =>
+    (
+      await admin<{ ok: boolean }[]>`
+        select system.record_payment_fee(${tenant.storeId}, ${paymentId}, 1200, 'MXN', 'stripe') as ok`
+    )[0]!.ok;
+  // Apagado no se registra nada.
+  expect(await record()).toBe(false);
+  await toggle(true);
+  expect(await record()).toBe(true);
+  await page.goto(`${base}/rentabilidad`);
+  await expect(netCard("Comisiones")).toHaveText("$12.00");
+  await expect(neta.locator("dl > div").filter({ hasText: "Comisiones" })).toContainText(
+    "El pago tiene la comisión real del procesador.",
+  );
+  // Neta = $120 − $12.00 − $85 + $99 = $122.00.
+  await expect(netCard("Utilidad neta")).toHaveText("$122.00");
+  await expectNoSeriousA11yViolations(page);
+
+  // Apagado de nuevo, la pantalla vuelve a ser la de antes (todo estimado).
+  await toggle(false);
+  await page.goto(`${base}/rentabilidad`);
+  await expect(netCard("Comisiones (estimadas)")).toHaveText("$14.76");
+  await expect(netCard("Utilidad neta")).toHaveText("$119.24");
+  await expect(neta).not.toContainText("comisión real");
 });
 
 test("otra tienda no ve la rentabilidad ni el costo de envío de esta", async ({ page }) => {
@@ -186,4 +230,12 @@ test("otra tienda no ve la rentabilidad ni el costo de envío de esta", async ({
     })
     .catch((e: Error) => e.message);
   expect(err).toBe("forbidden");
+  // Tampoco ve sus comisiones reales (RLS de payment_processor_fees).
+  const [fees] = await admin.begin(async (sql) => {
+    await sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: otherId, role: "authenticated", aal: "aal2" })}, true)`;
+    await sql`set local role authenticated`;
+    return sql<{ n: number }[]>`
+      select count(*)::int as n from public.payment_processor_fees where store_id = ${tenant.storeId}`;
+  });
+  expect(fees!.n).toBe(0);
 });

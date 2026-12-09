@@ -3,6 +3,7 @@ import type { Logger } from "@/server/observability/logger";
 
 import type { NormalizedPayment, PaymentAccountCredentials } from "./provider";
 import { syncStripeAccount } from "./connect";
+import { recordProcessorFee } from "./processor-fee";
 import { STRIPE_PAYMENT_EVENTS, type StripeProvider } from "./stripe";
 
 /**
@@ -34,6 +35,8 @@ interface PaymentRef {
     provider: string;
     mode: "test" | "live";
     public_config: Record<string, unknown>;
+    /** Desde 20261210000100 en `payments_to_reconcile`. */
+    store_id?: string | null;
   };
 }
 
@@ -162,6 +165,12 @@ export async function handleStripeWebhook(deps: {
         failure_code: normalized.failureCode ?? null,
         reversal: normalized.reversal ?? null,
       })}) as r`;
+    await recordProcessorFee(db, log, {
+      storeId: payment.store_id,
+      paymentId: payment.id,
+      source: "stripe",
+      payment: normalized,
+    });
     await db`select system.finish_payment_event(${event.id}, null)`;
     return { status: 200, body: { received: true, outcome: applied!.r.outcome } };
   } catch (error) {
@@ -201,6 +210,12 @@ export async function reconcilePayments(deps: {
         failure_code: n.failureCode ?? null,
         reversal: n.reversal ?? null,
       })})`;
+      await recordProcessorFee(deps.db, deps.log, {
+        storeId: row.account.store_id,
+        paymentId: row.payment_id,
+        source: "stripe",
+        payment: n,
+      });
       applied += 1;
     } catch (error) {
       deps.log.warn("payment.reconcile_failed", { payment_id: row.payment_id, err: error });

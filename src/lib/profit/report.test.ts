@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  feeSourceNote,
   bpsLabel,
   bpsToInput,
   coveredPctLabel,
@@ -227,6 +228,48 @@ describe("utilidad neta (MM-005)", () => {
       shippingCostSchema.safeParse({ order_id: "o1", shipping_cost: 1.5, requires_shipping: true })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("comisión real del procesador (MM-008)", () => {
+  it("un reporte anterior sin las claves nuevas valida como «todo estimado»", () => {
+    expect(base.payment_fees_actual).toBe(0);
+    expect(base.payments_with_actual_fee).toBe(0);
+    expect(base.payments_with_estimated_fee).toBe(0);
+    const old = profitReportSchema.parse({
+      ...base,
+      order_rows: [
+        {
+          order_id: "o1",
+          number: "#1",
+          paid_at: "2026-03-10",
+          revenue: 1,
+          cost: 0,
+          other_refunds: 0,
+          profit: 1,
+        },
+      ],
+    });
+    expect(old.order_rows[0]!.payment_fee_actual).toBeNull();
+    expect(feeSourceNote(base)).toBeNull();
+  });
+
+  it("valida enteros: una comisión con centavos fraccionarios no pasa", () => {
+    expect(profitReportSchema.safeParse({ ...base, payment_fees_actual: 1.5 }).success).toBe(false);
+  });
+
+  it("textos", () => {
+    const r = (actual: number, estimated: number) =>
+      feeSourceNote({
+        ...base,
+        payments_with_actual_fee: actual,
+        payments_with_estimated_fee: estimated,
+      });
+    expect(r(2, 1)).toBe("2 de 3 pagos con comisión real; el resto, estimada.");
+    expect(r(0, 3)).toBe("0 de 3 pagos con comisión real; el resto, estimada.");
+    expect(r(1, 0)).toBe("El pago tiene la comisión real del procesador.");
+    expect(r(4, 0)).toBe("Los 4 pagos tienen la comisión real del procesador.");
+    expect(r(0, 0)).toBeNull();
   });
 });
 

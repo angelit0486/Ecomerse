@@ -2,6 +2,7 @@ import type { Sql } from "@/server/db/role-clients";
 import type { Logger } from "@/server/observability/logger";
 
 import type { MercadoPagoProvider } from "./mercadopago";
+import { recordProcessorFee } from "./processor-fee";
 import type { NormalizedPayment } from "./provider";
 import type { WebhookResult } from "./webhook";
 
@@ -139,6 +140,12 @@ export async function handleMercadoPagoWebhook(deps: {
     }
     const [applied] = await db<{ r: { outcome: string } }[]>`
       select system.apply_mercadopago_payment(${found.p.id}, ${db.json(toRpc(payment))}) as r`;
+    await recordProcessorFee(db, log, {
+      storeId: account.store_id,
+      paymentId: found.p.id,
+      source: "mercadopago",
+      payment,
+    });
     await requestPendingNotice(db, found.p.id, payment, log);
     await db`select system.finish_payment_event(${event.id}, null)`;
     return { status: 200, body: { received: true, outcome: applied!.r.outcome } };
@@ -184,6 +191,12 @@ export async function reconcileMercadoPagoPayments(deps: {
       });
       if (!n) continue; // Aún sin cobro: el comprador no ha pagado.
       await deps.db`select system.apply_mercadopago_payment(${row.payment_id}, ${deps.db.json(toRpc(n))})`;
+      await recordProcessorFee(deps.db, deps.log, {
+        storeId: row.account.store_id,
+        paymentId: row.payment_id,
+        source: "mercadopago",
+        payment: n,
+      });
       await requestPendingNotice(deps.db, row.payment_id, n, deps.log);
       applied += 1;
     } catch (error) {
