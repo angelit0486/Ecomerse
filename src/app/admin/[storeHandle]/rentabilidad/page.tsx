@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { formatMoney } from "@/lib/money/format";
+import { centsToInput, formatMoney } from "@/lib/money/format";
 import {
+  bpsLabel,
+  bpsToInput,
   coveredPctLabel,
   marginLabel,
   minusDays,
   missingCostNote,
+  missingShippingNote,
   orderCostLabel,
   PROFIT_RANGES,
   profitCoverage,
@@ -21,6 +24,7 @@ import { callRpc } from "@/server/db/rpc";
 import { createSupabaseServerClient } from "@/server/supabase/server";
 
 import { panelFlagEnabled } from "../_shared/panel-flags";
+import { PaymentFeeForm } from "./profit-forms";
 
 export const metadata: Metadata = { title: "Rentabilidad" };
 
@@ -74,6 +78,16 @@ export default async function ProfitPage({
     hasPermission(ctx, "products.read") && hasPermission(ctx, "products.update");
   const coverage = profitCoverage(report);
   const missingNote = missingCostNote(report);
+  const shippingNote = missingShippingNote(report);
+  // La comisión es un ajuste de la tienda (store.update); el reporte ya exige ver costos.
+  const canEditFee = hasPermission(ctx, "store.update");
+  const feeForm = canEditFee ? (
+    <PaymentFeeForm
+      storeHandle={ctx.store.handle}
+      percent={bpsToInput(report.payment_fee_bps)}
+      fixed={centsToInput(report.payment_fee_fixed)}
+    />
+  ) : null;
   // Sin costo completo, el aviso va arriba de las tarjetas y no en la lista gris del final.
   const notes = profitNotes(report, { includeMissingCost: coverage.state === "full" });
   const productsLink = canEditProducts ? (
@@ -167,6 +181,64 @@ export default async function ProfitPage({
               </div>
             )}
           </dl>
+
+          <section aria-labelledby="neta" className="space-y-3">
+            <h2 id="neta" className="font-semibold">
+              Utilidad neta
+            </h2>
+            {shippingNote && (
+              <div role="status" className="space-y-2 rounded-md border border-fg p-4 text-sm">
+                <p>{shippingNote}</p>
+                {canOrders && (
+                  <p>
+                    <Link href={`${base}/pedidos`} className="font-medium underline">
+                      Ir a tus pedidos para capturar el costo de envío
+                    </Link>
+                  </p>
+                )}
+              </div>
+            )}
+            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+              <div className="rounded-md border border-border p-4">
+                <dt className="text-[13px] text-fg-muted">Comisiones (estimadas)</dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums">
+                  {m(report.payment_fees)}
+                </dd>
+                <dd className="mt-1 text-[13px] text-fg-muted">
+                  {report.payment_fee_configured
+                    ? `${bpsLabel(report.payment_fee_bps)} + ${m(report.payment_fee_fixed)} por pago.`
+                    : "Sin configurar: escribe abajo lo que te cobra tu medio de pago."}
+                </dd>
+              </div>
+              <div className="rounded-md border border-border p-4">
+                <dt className="text-[13px] text-fg-muted">Envío (costo real)</dt>
+                <dd className="mt-1 text-xl font-semibold tabular-nums">
+                  {m(report.shipping_cost)}
+                </dd>
+                <dd className="mt-1 text-[13px] text-fg-muted">
+                  Cobraste {m(report.shipping_charged_net)} de envío, sin impuesto.
+                </dd>
+              </div>
+              {coverage.state !== "none" && (
+                <div className="rounded-md border border-fg p-4">
+                  <dt className="text-[13px] text-fg-muted">Utilidad neta</dt>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums">
+                    {m(report.net_profit)}
+                  </dd>
+                  {!report.net_profit_complete && (
+                    <dd className="mt-1 text-[13px] text-fg-muted">
+                      Incompleta: solo pedidos con todos sus costos capturados.
+                    </dd>
+                  )}
+                </div>
+              )}
+            </dl>
+            <p className="max-w-prose text-[13px] text-fg-muted">
+              Utilidad neta = utilidad − comisiones − costo real del envío + envío cobrado sin
+              impuesto. La comisión es una estimación con el porcentaje que tú indicas; el costo de
+              envío es el que capturas en cada pedido.
+            </p>
+          </section>
 
           <section aria-labelledby="como" className="space-y-2 text-sm">
             <h2 id="como" className="font-semibold">
@@ -276,8 +348,11 @@ export default async function ProfitPage({
                     <th scope="col" className="py-2 pr-4 text-right font-normal">
                       Costo
                     </th>
-                    <th scope="col" className="py-2 text-right font-normal">
+                    <th scope="col" className="py-2 pr-4 text-right font-normal">
                       Utilidad
+                    </th>
+                    <th scope="col" className="py-2 text-right font-normal">
+                      Neta
                     </th>
                   </tr>
                 </thead>
@@ -298,8 +373,15 @@ export default async function ProfitPage({
                       <td className="py-2 pr-4 text-right tabular-nums">
                         {orderCostLabel(o) ?? m(o.cost)}
                       </td>
-                      <td className="py-2 text-right tabular-nums">
+                      <td className="py-2 pr-4 text-right tabular-nums">
                         {o.profit === null ? "Falta costo" : m(o.profit)}
+                      </td>
+                      <td className="py-2 text-right tabular-nums">
+                        {o.net_profit !== null
+                          ? m(o.net_profit)
+                          : o.profit === null
+                            ? "Falta costo"
+                            : "Falta envío"}
                       </td>
                     </tr>
                   ))}
@@ -308,6 +390,19 @@ export default async function ProfitPage({
             </div>
           </section>
         </>
+      )}
+
+      {feeForm && (
+        <section aria-labelledby="comision" className="space-y-2">
+          <h2 id="comision" className="font-semibold">
+            Comisión de tu medio de pago
+          </h2>
+          <p className="max-w-prose text-sm text-fg-muted">
+            Lo que te cobra tu pasarela por cada pago (por ejemplo, 3.6 % + $4.00). Se usa para
+            estimar las comisiones; los pagos manuales (efectivo o transferencia) no la llevan.
+          </p>
+          {feeForm}
+        </section>
       )}
     </section>
   );

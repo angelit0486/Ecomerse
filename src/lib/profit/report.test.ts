@@ -1,19 +1,26 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  bpsLabel,
+  bpsToInput,
   coveredPctLabel,
   marginLabel,
   minusDays,
   missingCostNote,
+  missingShippingNote,
   orderCostLabel,
+  parsePercentToBps,
   profitCoverage,
   profitNotes,
   profitReportSchema,
   revenueWithCost,
+  shippingCostSchema,
   type ProfitReport,
 } from "./report";
 
-const base: ProfitReport = {
+// Reporte con la forma anterior a MM-005 (sin claves de utilidad neta): se
+// valida con el esquema, que rellena los valores por defecto.
+const base: ProfitReport = profitReportSchema.parse({
   from: "2026-03-10",
   to: "2026-03-10",
   orders: 5,
@@ -29,7 +36,7 @@ const base: ProfitReport = {
   tax: 3000,
   products: [],
   order_rows: [],
-};
+});
 
 describe("reporte de rentabilidad", () => {
   it("el margen sale con un decimal y sin flotantes", () => {
@@ -48,17 +55,15 @@ describe("reporte de rentabilidad", () => {
     expect(revenueWithCost(base)).toBe(56000);
   });
 
-  it("siempre dice lo que falta descontar; lo demás solo si aplica", () => {
-    expect(profitNotes(base)).toEqual([
-      "Todavía no se descuentan las comisiones de tu medio de pago ni lo que te cuesta el envío.",
-    ]);
+  it("los avisos solo aparecen si aplican (comisión y envío ya se descuentan)", () => {
+    expect(profitNotes(base)).toEqual([]);
     const notes = profitNotes({
       ...base,
       units_without_cost: 2,
       units_current_cost: 1,
       cancelled_orders: 1,
     });
-    expect(notes).toHaveLength(4);
+    expect(notes).toHaveLength(3);
     expect(notes[0]).toContain("2 unidades vendidas no tienen costo");
     expect(notes[1]).toContain("1 unidad se vendió antes");
     expect(notes[2]).toBe("1 pedido cancelado no se cuenta.");
@@ -143,5 +148,81 @@ describe("reporte de rentabilidad", () => {
   it("resta días de calendario", () => {
     expect(minusDays("2026-03-01", 1)).toBe("2026-02-28");
     expect(minusDays("2026-03-10", 6)).toBe("2026-03-04");
+  });
+});
+
+describe("utilidad neta (MM-005)", () => {
+  it("un reporte anterior, sin las claves nuevas, valida con valores por defecto", () => {
+    expect(base.payment_fees).toBe(0);
+    expect(base.shipping_cost).toBe(0);
+    expect(base.orders_without_shipping_cost).toBe(0);
+    expect(base.net_profit_complete).toBe(false);
+    expect(base.payment_fee_configured).toBe(false);
+    const row = profitReportSchema.parse({
+      ...base,
+      order_rows: [
+        {
+          order_id: "o1",
+          number: "#1",
+          paid_at: "2026-03-10",
+          revenue: 1,
+          cost: 0,
+          other_refunds: 0,
+          profit: 1,
+        },
+      ],
+    }).order_rows[0]!;
+    expect(row.net_profit).toBeNull();
+    expect(row.shipping_cost).toBeNull();
+    expect(row.payment_fee).toBe(0);
+  });
+
+  it("rechaza comisiones o envíos con decimales (centavos enteros)", () => {
+    expect(profitReportSchema.safeParse({ ...base, payment_fees: 10.5 }).success).toBe(false);
+    expect(profitReportSchema.safeParse({ ...base, net_profit: 0.1 }).success).toBe(false);
+  });
+
+  it("avisa los pedidos sin costo de envío, en singular y plural", () => {
+    expect(missingShippingNote(base)).toBeNull();
+    expect(missingShippingNote({ ...base, orders_without_shipping_cost: 1 })).toMatch(
+      /^Falta 1 pedido sin costo de envío/,
+    );
+    expect(missingShippingNote({ ...base, orders_without_shipping_cost: 4 })).toMatch(
+      /^Faltan 4 pedidos sin costo de envío/,
+    );
+  });
+
+  it("porcentaje escrito → puntos base, sin flotantes", () => {
+    expect(parsePercentToBps("3.6")).toBe(360);
+    expect(parsePercentToBps("3,6")).toBe(360);
+    expect(parsePercentToBps(" 3.49 % ")).toBe(349);
+    expect(parsePercentToBps("0.25")).toBe(25);
+    expect(parsePercentToBps("0")).toBe(0);
+    expect(parsePercentToBps("30")).toBe(3000);
+    expect(parsePercentToBps("30.01")).toBeNull();
+    expect(parsePercentToBps("-1")).toBeNull();
+    expect(parsePercentToBps("3.605")).toBeNull();
+    expect(parsePercentToBps("abc")).toBeNull();
+    expect(parsePercentToBps("")).toBeNull();
+  });
+
+  it("puntos base → texto", () => {
+    expect(bpsToInput(360)).toBe("3.6");
+    expect(bpsToInput(25)).toBe("0.25");
+    expect(bpsToInput(300)).toBe("3");
+    expect(bpsLabel(349)).toBe("3.49 %");
+  });
+
+  it("costo de envío de un pedido: null es «sin capturar»", () => {
+    const parsed = shippingCostSchema.parse({
+      order_id: "o1",
+      shipping_cost: null,
+      requires_shipping: true,
+    });
+    expect(parsed.shipping_cost).toBeNull();
+    expect(
+      shippingCostSchema.safeParse({ order_id: "o1", shipping_cost: 1.5, requires_shipping: true })
+        .success,
+    ).toBe(false);
   });
 });

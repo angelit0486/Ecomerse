@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatMoney } from "@/lib/money/format";
-import type { ProfitReport } from "@/lib/profit/report";
+import type { ProfitReportInput as ProfitReport } from "@/lib/profit/report";
 
 const mocks = vi.hoisted(() => ({
   report: null as unknown,
@@ -36,6 +36,10 @@ vi.mock("@/server/auth/store-context-page", () => ({
 vi.mock("@/server/supabase/server", () => ({ createSupabaseServerClient: async () => ({}) }));
 vi.mock("@/server/db/rpc", () => ({ callRpc: async () => mocks.report }));
 vi.mock("../_shared/panel-flags", () => ({ panelFlagEnabled: async () => true }));
+vi.mock("./actions", () => ({
+  saveProfitFee: async () => ({}),
+  saveShippingCost: async () => ({}),
+}));
 
 import ProfitPage from "./page";
 
@@ -199,5 +203,71 @@ describe("Rentabilidad con todos los costos", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByText(/Calculada sobre el/)).toBeNull();
     expect(orderRow("#1001").textContent).toContain(m(40000));
+  });
+});
+
+describe("Utilidad neta (MM-005)", () => {
+  const net: ProfitReport = {
+    ...base,
+    payment_fee_configured: true,
+    payment_fee_bps: 360,
+    payment_fee_fixed: 400,
+    payment_fees: 3058,
+    shipping_charged_net: 20000,
+    shipping_cost: 12000,
+    orders_without_shipping_cost: 2,
+    net_profit: 6503,
+    net_profit_complete: false,
+    order_rows: [
+      { ...base.order_rows[0]!, payment_fee: 1178, shipping_cost: 9000, net_profit: 4443 },
+      {
+        ...base.order_rows[0]!,
+        order_id: "0191f3a0-0000-7000-8000-000000000002",
+        number: "#1002",
+        payment_fee: 940,
+        shipping_cost: null,
+        net_profit: null,
+      },
+    ],
+  };
+
+  it("muestra comisiones estimadas, envío real y utilidad neta", async () => {
+    await renderPage(net);
+    expect(card("Comisiones (estimadas)")!.textContent).toContain(m(3058));
+    expect(card("Comisiones (estimadas)")!.textContent).toContain(`3.6 % + ${m(400)} por pago.`);
+    expect(card("Envío (costo real)")!.textContent).toContain(m(12000));
+    expect(card("Envío (costo real)")!.textContent).toContain(`Cobraste ${m(20000)}`);
+    expect(card("Utilidad neta")!.textContent).toContain(m(6503));
+    expect(card("Utilidad neta")!.textContent).toContain("Incompleta");
+  });
+
+  it("avisa cuántos pedidos no tienen costo de envío, con enlace a pedidos", async () => {
+    await renderPage(net);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Faltan 2 pedidos sin costo de envío");
+    expect(within(status).getByRole("link").getAttribute("href")).toBe("/admin/tienda/pedidos");
+  });
+
+  it("por pedido: neta capturada o «Falta envío», nunca un $0 inventado", async () => {
+    await renderPage(net);
+    expect(orderRow("#1001").textContent).toContain(m(4443));
+    expect(orderRow("#1002").textContent).toContain("Falta envío");
+  });
+
+  it("sin configurar la comisión lo dice, y completa no lleva aviso", async () => {
+    await renderPage({ ...base, net_profit: 60000, net_profit_complete: true });
+    expect(card("Comisiones (estimadas)")!.textContent).toContain("Sin configurar");
+    expect(card("Utilidad neta")!.textContent).toBe(`Utilidad neta${m(60000)}`);
+    expect(screen.queryByText(/sin costo de envío/)).toBeNull();
+  });
+
+  it("el formulario de comisión solo aparece con permiso de ajustes de la tienda", async () => {
+    await renderPage(net, [...READER, "store.update"]);
+    const form = screen.getByRole("form", { name: "Comisión de tu medio de pago" });
+    expect((within(form).getByLabelText(/Porcentaje/) as HTMLInputElement).value).toBe("3.6");
+    expect((within(form).getByLabelText(/Monto fijo/) as HTMLInputElement).value).toBe("4.00");
+    cleanup();
+    await renderPage(net, READER);
+    expect(screen.queryByRole("form", { name: "Comisión de tu medio de pago" })).toBeNull();
   });
 });

@@ -20,6 +20,17 @@ export const profitReportSchema = z.object({
   units_current_cost: z.number().int(),
   shipping_charged: cents,
   tax: cents,
+  // Utilidad neta (MM-005). Con valores por defecto: un reporte de una base
+  // anterior (sin estas claves) sigue validando y se ve como «sin capturar».
+  payment_fee_configured: z.boolean().default(false),
+  payment_fee_bps: z.number().int().default(0),
+  payment_fee_fixed: cents.default(0),
+  payment_fees: cents.default(0),
+  shipping_charged_net: cents.default(0),
+  shipping_cost: cents.default(0),
+  orders_without_shipping_cost: z.number().int().default(0),
+  net_profit: cents.default(0),
+  net_profit_complete: z.boolean().default(false),
   products: z.array(
     z.object({
       product_id: z.string().nullable(),
@@ -39,10 +50,15 @@ export const profitReportSchema = z.object({
       cost: cents,
       other_refunds: cents,
       profit: cents.nullable(),
+      payment_fee: cents.default(0),
+      shipping_cost: cents.nullable().default(null),
+      net_profit: cents.nullable().default(null),
     }),
   ),
 });
 export type ProfitReport = z.infer<typeof profitReportSchema>;
+/** Lo que puede llegar de la base: un reporte anterior a MM-005 no trae las claves netas. */
+export type ProfitReportInput = z.input<typeof profitReportSchema>;
 
 export const PROFIT_RANGES: Record<string, { days: number; label: string }> = {
   "7": { days: 7, label: "7 días" },
@@ -147,8 +163,51 @@ export function profitNotes(
         : `${r.cancelled_orders} pedidos cancelados no se cuentan.`,
     );
   }
-  notes.push(
-    "Todavía no se descuentan las comisiones de tu medio de pago ni lo que te cuesta el envío.",
-  );
   return notes;
+}
+
+/** Aviso de pedidos sin costo de envío capturado (null si no falta ninguno). */
+export function missingShippingNote(r: ProfitReport): string | null {
+  const n = r.orders_without_shipping_cost;
+  if (n <= 0) return null;
+  return n === 1
+    ? "Falta 1 pedido sin costo de envío: no entra en la utilidad neta. Captúralo en el detalle del pedido."
+    : `Faltan ${n} pedidos sin costo de envío: no entran en la utilidad neta. Captúralos en el detalle de cada pedido.`;
+}
+
+/** Respuesta de `public.profit_order_shipping_cost()`: null = sin capturar (nunca 0 inventado). */
+export const shippingCostSchema = z.object({
+  order_id: z.string(),
+  shipping_cost: cents.nullable(),
+  requires_shipping: z.boolean(),
+});
+
+/** Límites de captura; los mismos que valida `public.profit_set_*` (MM-005). */
+export const PAYMENT_FEE_FIXED_MAX = 1_000_000;
+export const SHIPPING_COST_MAX = 100_000_000;
+
+/** Puntos base → texto para el input («3.6», «0.25», «3»), sin flotantes. */
+export function bpsToInput(bps: number): string {
+  const whole = Math.trunc(bps / 100);
+  const frac = String(bps % 100)
+    .padStart(2, "0")
+    .replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : `${whole}`;
+}
+
+/** «3.6 %». */
+export function bpsLabel(bps: number): string {
+  return `${bpsToInput(bps)} %`;
+}
+
+/**
+ * Porcentaje escrito por la persona («3.6», «3,6», «0.25») → puntos base
+ * (360, 360, 25). null si no es un número válido entre 0 y 30 con hasta dos
+ * decimales. Se analiza como texto: sin flotantes.
+ */
+export function parsePercentToBps(input: string): number | null {
+  const m = /^\s*(\d{1,2})(?:[.,](\d{1,2}))?\s*%?\s*$/.exec(input);
+  if (!m) return null;
+  const bps = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  return bps <= 3000 ? bps : null;
 }

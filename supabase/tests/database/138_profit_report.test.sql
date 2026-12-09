@@ -4,7 +4,7 @@
 -- =============================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(27);
+select plan(34);
 
 create function pg_temp.err(p_sql text) returns text language plpgsql as $$
 declare v_msg text; v_detail text;
@@ -135,6 +135,15 @@ select is((select r -> 'profit' from k, jsonb_array_elements(v -> 'order_rows') 
             where r ->> 'order_id' = tests.fx('o3')::text), 'null'::jsonb, 'pedido sin costo: utilidad sin calcular');
 select is(pg_temp.err(format('select public.profit_report(%L, %L, %L)', tests.fx('store_a'), '2025-01-01', '2026-03-10')),
           'validation_failed/range', 'el rango no pasa de un año');
+-- Utilidad neta (MM-005) sin ninguna configuración: claves aditivas, sin inventar.
+select is((select (v ->> 'payment_fee_configured')::boolean from k), false, 'sin configurar la comisión se dice');
+select is((select (v ->> 'payment_fees')::bigint from k), 0::bigint, 'sin configuración no hay comisión (y la del pago manual nunca)');
+select is((select (v ->> 'orders_without_shipping_cost')::int from k), 0, 'pedidos sin envío: su costo de envío es 0, no falta');
+select is((select (v ->> 'shipping_cost')::bigint from k), 0::bigint, 'sin envío no hay costo de envío');
+select is((select (v ->> 'net_profit')::bigint from k), 24001::bigint, 'neta = utilidad de producto cuando no hay comisión ni envío');
+select is((select (v ->> 'net_profit_complete')::boolean from k), false, 'incompleta: hay una unidad sin costo');
+select is((select r -> 'net_profit' from k, jsonb_array_elements(v -> 'order_rows') r
+            where r ->> 'order_id' = tests.fx('o3')::text), 'null'::jsonb, 'pedido sin costo de producto: sin neta');
 select tests.logout();
 
 -- ------------------------------------------------ 4. Quién lo ve
@@ -148,7 +157,7 @@ select is(pg_temp.err(format('select public.profit_report(%L, %L, %L)', tests.fx
           'forbidden', 'aislamiento: la dueña de B no ve la rentabilidad de A');
 select is((select count(*)::int from public.order_item_costs), 1, 'y solo ve las fotos de su tienda');
 select tests.logout();
-select is(public.app_schema_version(), '20261127000100', 'versión de la base');
+select is(public.app_schema_version(), '20261209000100', 'versión de la base');
 
 select * from finish();
 rollback;

@@ -13,6 +13,7 @@ import {
   paymentProviderLabel,
 } from "@/lib/orders/axis-labels";
 import { visibleStatus } from "@/lib/orders/visible-status";
+import { shippingCostSchema } from "@/lib/profit/report";
 import { hasPermission } from "@/server/auth/context";
 import { getStoreContextForPage } from "@/server/auth/store-context-page";
 import { callRpc } from "@/server/db/rpc";
@@ -30,6 +31,7 @@ import {
   StaffNoteForm,
 } from "../order-forms";
 import { SupplierOrderCard } from "../despachos/supplier-order-card";
+import { ShippingCostForm } from "../../rentabilidad/profit-forms";
 import { panelFlagEnabled } from "../../_shared/panel-flags";
 
 // H3 (Orden 10, M7): las acciones de pedidos arranca la cola (processQueueSoon) y la
@@ -173,13 +175,25 @@ export default async function OrderDetailPage({ params, searchParams }: Props) {
   for (const r of [items, events, payments, shipments, shipmentItems, refunds]) {
     if (r.error) throw r.error;
   }
-  const [supplierOrders, canPrint, returnsOn] = await Promise.all([
+  const canCost = hasPermission(ctx, "products.cost.read");
+  const [supplierOrders, canPrint, returnsOn, profitOn] = await Promise.all([
     getOrderSupplierOrders(supabase, ctx.store.id, orderId),
     // Nota de empaque (interruptor order_printing).
     panelFlagEnabled(supabase, ctx.store.id, "order_printing"),
     // Devoluciones (ADR-061, interruptor returns).
     panelFlagEnabled(supabase, ctx.store.id, "returns"),
+    // Costo real del envío (MM-005, interruptor profit_report; dato reservado).
+    canCost ? panelFlagEnabled(supabase, ctx.store.id, "profit_report") : false,
   ]);
+  // Si la lectura falla se lanza: una sección de costo que desaparece en silencio engaña.
+  const shippingCost = profitOn
+    ? shippingCostSchema.parse(
+        await callRpc(supabase, "profit_order_shipping_cost", {
+          p_store_id: ctx.store.id,
+          p_order_id: orderId,
+        }),
+      )
+    : null;
   const { data: lastReturn, error: lastReturnError } = returnsOn
     ? await supabase
         .from("return_requests")
@@ -638,6 +652,30 @@ export default async function OrderDetailPage({ params, searchParams }: Props) {
           Los datos de contacto requieren el permiso de datos personales.
         </p>
       )}
+
+      {shippingCost?.requires_shipping ? (
+        <section aria-labelledby="costo-envio" className="space-y-2 text-sm">
+          <h2 id="costo-envio" className="font-semibold">
+            Costo real del envío
+          </h2>
+          <p className="text-fg-muted">
+            {shippingCost.shipping_cost === null
+              ? "Sin capturar: este pedido no entra en tu utilidad neta hasta que lo captures."
+              : `Capturado: ${m(shippingCost.shipping_cost)}. Cobraste ${m(order.shipping_total as number)} de envío.`}
+          </p>
+          {hasPermission(ctx, "store.update") ? (
+            <ShippingCostForm
+              storeHandle={ctx.store.handle}
+              orderId={orderId}
+              cost={
+                shippingCost.shipping_cost === null ? "" : centsToInput(shippingCost.shipping_cost)
+              }
+            />
+          ) : (
+            <p className="text-fg-muted">Capturarlo requiere el permiso de ajustes de la tienda.</p>
+          )}
+        </section>
+      ) : null}
 
       {payments.data ? (
         <section aria-labelledby="pagos" className="space-y-2 text-sm">
