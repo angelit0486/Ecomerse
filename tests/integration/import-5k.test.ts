@@ -225,22 +225,27 @@ describe("import.commit con 5 000 filas", () => {
                  'quantity', case when g <= 10 then 1 else 3 end))),
              '[]'::jsonb, 'update'
         from generate_series(1, ${ROWS}) g`;
-    const preview = () =>
+    // MM-013 A.6: el tiempo se mide dentro de la base (clock_timestamp antes y después
+    // de la llamada), sin abrir la conexión, cambiar de rol ni el viaje de red, que en
+    // CI cargado variaban más que la función. El límite de 5 s no cambia.
+    const timedPreview = () =>
       admin.begin(async (sql) => {
         await sql`select set_config('request.jwt.claims', ${JSON.stringify({
           sub: ownerId,
           role: "authenticated",
           aal: "aal2",
         })}, true), set_config('role', 'authenticated', true)`;
-        const [row] = await sql<{ c: Record<string, unknown> }[]>`
-          select public.import_preview_changes(${storeId}, ${job!.id}) as c`;
-        return row!.c;
+        const [t0] = await sql<{ t: string }[]>`select clock_timestamp()::text as t`;
+        const [row] = await sql<{ c: Record<string, unknown>; ms: string }[]>`
+          select public.import_preview_changes(${storeId}, ${job!.id}) as c,
+                 (extract(epoch from clock_timestamp() - ${t0!.t}::timestamptz) * 1000)::text as ms`;
+        return { c: row!.c, ms: Number(row!.ms) };
       });
+    const preview = async () => (await timedPreview()).c;
 
-    const started = Date.now();
-    const before = await preview();
+    const { c: before, ms } = await timedPreview();
     // Con miles de productos el resumen no debe frenar la vista previa.
-    expect(Date.now() - started).toBeLessThan(5000);
+    expect(ms).toBeLessThan(5000);
     expect(before).toMatchObject({
       price_changes: ROWS,
       price_up: ROWS,

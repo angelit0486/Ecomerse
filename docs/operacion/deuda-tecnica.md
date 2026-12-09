@@ -36,3 +36,9 @@ Registro de atajos aceptados a sabiendas. Cada entrada dice qué es, por qué se
 ## Franja de hora de corte: reserva de alto (MM-012, sin cambio)
 
 Medido a 390 px: estado de un renglón 37–41 px; estado de dos renglones 61 px. La reserva actual `min-h-16` (64 px) difiere 3 px del estado más alto, por debajo del margen de 4 px que pedía la misión, así que se dejó como está.
+
+## Pruebas inestables por tiempo (MM-013 A.6)
+
+**`tests/integration/import-5k.test.ts` (vista previa de 5,000 filas, límite de 5 s).** Falló en una de las dos corridas de CI de #51 (7,481 ms) y pasó en la otra y al relanzarla. **Arreglado en MM-013:** el tiempo se mide dentro de la base con `clock_timestamp()` antes y después de `import_preview_changes`, sin contar la conexión, el cambio de rol ni el viaje de red. El límite de 5 s no cambió. Si vuelve a fallar con esta medición, el problema es de la función y no del runner.
+
+**`tests/e2e/theme-personality.spec.ts:46` («apagado sin pestaña; encendido, la dueña elige, publica y la tienda cambia»).** Se reportó como inestable en la verificación de MM-011, pero no hay un rastro de la falla en las corridas a las que esta misión tiene acceso, y en las corridas locales completas de MM-012 y MM-013 pasó siempre. **No se cambió:** sin el rastro no se puede saber qué paso tarda (la navegación, la revalidación tras publicar o la lectura de los atributos `data-*`), y envolver todo en `expect.poll` sin saberlo podría ocultar un error real. Cuando vuelva a fallar en CI, guarda el rastro (`--trace on` solo para esa prueba) y anota aquí el paso. El umbral y la prueba siguen intactos.

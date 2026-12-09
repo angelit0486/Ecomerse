@@ -160,11 +160,58 @@ describe("Integraciones", () => {
       ],
       webhook_deliveries: [row("d-vieja", "2020-01-01T00:00:00Z")],
     };
-    render(await IntegrationsPage({ params }));
+    const { container } = render(await IntegrationsPage({ params }));
     expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(1);
+    expect(container.textContent).toContain(
+      "Detenida: se reintentará al reactivar los webhooks o en el ajuste diario.",
+    );
     mocks.tables.webhook_deliveries = [row("d-nueva", new Date(Date.now() + 60_000).toISOString())];
     cleanup();
-    render(await IntegrationsPage({ params }));
+    const again = render(await IntegrationsPage({ params }));
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+    expect(again.container.textContent).not.toContain("Detenida");
+  });
+
+  it("con el destino pausado, una entrega detenida se explica y no se ofrece reintentar (MM-013)", async () => {
+    mocks.tables = {
+      webhook_endpoints: [
+        {
+          id: "w1",
+          url: "https://erp.ejemplo.com/h",
+          events: ["order.paid"],
+          active: false,
+          created_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+      webhook_deliveries: [
+        {
+          id: "d1",
+          endpoint_id: "w1",
+          event_type: "order.paid",
+          status: "pending",
+          attempts: 0,
+          next_attempt_at: "2020-01-01T00:00:00Z",
+          response_status: null,
+          last_error: null,
+          created_at: "2026-12-01T10:00:00Z",
+        },
+        {
+          id: "d2",
+          endpoint_id: "w1",
+          event_type: "order.paid",
+          status: "dead",
+          attempts: 6,
+          next_attempt_at: "2020-01-01T00:00:00Z",
+          response_status: 503,
+          last_error: "http_503",
+          created_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+    };
+    const { container } = render(await IntegrationsPage({ params }));
+    expect(container.textContent).toContain(
+      "Detenida: se reintentará al reactivar los webhooks o en el ajuste diario.",
+    );
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
   });
 

@@ -144,8 +144,9 @@ En _Ajustes → Integraciones_, «Rotar secreto» genera uno nuevo y lo muestra 
 - **Éxito:** cualquier respuesta `2xx`.
 - **Fallo:** `3xx` (no se siguen redirecciones), `4xx`, `5xx`, error de red o más de 10 s.
 - **Reintentos:** después de 1 min, 5 min, 30 min, 2 h y 6 h. Al sexto fallo la entrega queda `dead`.
-- Desde el panel se puede reintentar a mano una entrega `failed` o `dead`, y también una `pending` que lleve más de 15 minutos vencida.
+- Desde el panel se puede reintentar a mano una entrega `failed` o `dead`, y también una `pending` que lleve más de 15 minutos vencida, siempre que su destino esté activo.
 - **Sin `PAYMENT_CREDENTIALS_KEY`:** la entrega no se toma ni gasta intentos; se reprograma cada 15 minutos hasta que la variable exista.
+- **Destino pausado o webhooks apagados:** la entrega no se reprograma y queda «Detenida». Vuelve a la cola, una sola vez y sin perder sus intentos, al reactivar el destino o en el ajuste diario de mantenimiento (si los webhooks de la tienda están encendidos).
 - **Retención:** las entregas `delivered` y `dead` de más de 90 días se borran en la limpieza diaria (ADR-060). Las `pending` y `failed` nunca se borran por antigüedad.
 
 Protección SSRF:
