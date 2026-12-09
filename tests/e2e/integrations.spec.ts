@@ -5,6 +5,7 @@ import {
   createAuthUser,
   createTenant,
   expectNoSeriousA11yViolations,
+  grantPlanFeatures,
   loginNewStaff,
   uniq,
 } from "./support";
@@ -23,6 +24,7 @@ const webhooksReady = Boolean(process.env.PAYMENT_CREDENTIALS_KEY);
 test.beforeAll(async () => {
   const ownerId = await createAuthUser(ownerEmail);
   tenant = await createTenant(`ig${run}`, ownerId);
+  await grantPlanFeatures(tenant.storeId);
   const [p] = await admin<{ id: string }[]>`
     insert into public.products (store_id, title, slug, status, published_at)
     values (${tenant.storeId}, ${`Café de olla ${run}`}, ${`cafe-${run}`}, 'active', now()) returning id`;
@@ -164,4 +166,22 @@ test("otra tienda no ve las integraciones de esta", async ({ page }) => {
       (select count(*)::int from public.webhook_deliveries where store_id = ${tenant.storeId}) as deliveries`;
   });
   expect(rows[0]).toEqual({ keys: 0, endpoints: 0, deliveries: 0 });
+});
+
+test("sin el plan, la API aparece bloqueada y no se puede encender; otra tienda no cambia (MM-010)", async ({
+  page,
+}) => {
+  const email = `integra-sin-${run}@example.test`;
+  const ownerId = await createAuthUser(email);
+  const bare = await createTenant(`in${run}`, ownerId);
+  await loginNewStaff(page, email);
+  await page.goto(`/admin/${bare.handle}/ajustes/funciones`);
+  const card = page.getByRole("form", { name: "API e integraciones" });
+  await expect(card).toContainText("Tu plan no la incluye. Pídela a tu asesor o cambia de plan.");
+  await expect(card.getByRole("button")).toHaveCount(0);
+  expect((await page.goto(`/admin/${bare.handle}/ajustes/integraciones`))?.status()).toBe(404);
+  // La tienda con el plan conserva lo suyo.
+  const [row] = await admin<{ on: boolean }[]>`
+    select app.flag_enabled('public_api', ${tenant.storeId}) as on`;
+  expect(row?.on).toBe(true);
 });

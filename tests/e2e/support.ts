@@ -250,3 +250,23 @@ export async function expectNoSeriousA11yViolations(
   }, impacts);
   expect(violations, "violaciones de accesibilidad").toEqual([]);
 }
+
+/**
+ * MM-010: la API, la comisión real y la utilidad por canal se venden por plan.
+ * Da el entitlement a la organización de la tienda (override de prueba) y deja
+ * los tres interruptores apagados por la tienda, como los deja la migración a
+ * quien ya tenía el plan: la prueba los enciende desde el panel.
+ */
+export async function grantPlanFeatures(storeId: string) {
+  await admin`
+    insert into public.organization_entitlement_overrides (organization_id, key, value_bool, reason)
+    select s.organization_id, k.key, true, 'Prueba E2E MM-010: plan con la función'
+      from public.stores s, unnest(array['api_access', 'advanced_analytics']) as k(key)
+     where s.id = ${storeId}
+    on conflict do nothing`;
+  await admin`
+    insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
+    select f.key, 'store', ${storeId}, false, app.store_toggle_reason()
+      from unnest(array['public_api', 'real_payment_fees', 'profit_by_channel']) as f(key)
+    on conflict do nothing`;
+}

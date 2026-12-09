@@ -64,6 +64,17 @@ select ok(has_function_privilege('system_worker', 'system.api_orders(uuid, uuid,
 select ok(not has_function_privilege('system_worker', 'public.api_key_create(uuid, text, text[], text, text)', 'execute'),
           'system_worker no crea llaves');
 
+-- MM-010: la API se vende por plan; la prueba le da el plan a sus organizaciones y sus
+-- tiendas empiezan con el interruptor apagado (como las deja la migración).
+insert into public.organization_entitlement_overrides (organization_id, key, value_bool, reason)
+select distinct s.organization_id, 'api_access', true, 'Prueba MM-010: plan con la función'
+  from public.stores s where s.id in (tests.fx('store_a'), tests.fx('store_b'))
+on conflict do nothing;
+insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
+select 'public_api', 'store', s.id, false, app.store_toggle_reason()
+  from public.stores s where s.id in (tests.fx('store_a'), tests.fx('store_b'))
+on conflict do nothing;
+
 -- ------------------------------------------------ 2. Interruptor apagado
 select tests.login('owner');
 select is(pg_temp.err(format('select public.api_key_create(%L, %L, %L, %L, %L)', tests.fx('store_a'), 'ERP',
@@ -236,7 +247,7 @@ select is(system.webhook_delivery_finish(tests.fx('d1'), true, 204, null), 'deli
 select is(pg_temp.err(format('update public.store_api_keys set store_id = %L where id = %L',
                              tests.fx('store_b'), tests.fx('key_a_prod'))),
           'tenant_immutable/store_id es inmutable en public.store_api_keys', 'una llave no cambia de tienda');
-select is(public.app_schema_version(), '20261213000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261214000100', 'versión del esquema');
 
 select * from finish();
 rollback;

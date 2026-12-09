@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 
-import { STORE_FEATURES } from "@/lib/features/store-features";
+import { PLAN_REQUIRED_MESSAGE, STORE_FEATURES } from "@/lib/features/store-features";
 import { reportActionError } from "@/server/actions/report";
+import { rpcDetail } from "@/server/compliance/errors";
 import { callRpc } from "@/server/db/rpc";
 
 import { storeClient, type FormState } from "../../_shared/action-state";
@@ -28,6 +29,10 @@ export async function setStoreFeature(
     });
   } catch (error) {
     const e = reportActionError("features", error);
+    // MM-010: el plan no la incluye (la pantalla ya lo dice; esto cubre una carrera).
+    if (e.code === "conflict" && rpcDetail(error).detail === "plan_required") {
+      return { error: PLAN_REQUIRED_MESSAGE };
+    }
     // Apagada por la plataforma (kill switch) o con una excepción suya para esta tienda.
     if (e.code === "conflict") {
       return {

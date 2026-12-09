@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 
 import { AppError } from "@/server/errors";
+import { log } from "@/server/observability/logger";
 import { constantTimeEqual } from "@/server/security/hmac";
 
 import type {
@@ -209,13 +210,33 @@ export class StripeApi {
     return this.request("POST", `/v1/checkout/sessions/${sessionId}/expire`, { account });
   }
 
-  retrieveSession(account: string, sessionId: string): Promise<StripeSession> {
+  async retrieveSession(account: string, sessionId: string): Promise<StripeSession> {
     if (!/^cs_[A-Za-z0-9_]{8,255}$/.test(sessionId)) throw new AppError("validation_failed");
-    return this.request("GET", `/v1/checkout/sessions/${sessionId}`, {
-      account,
-      // MM-008: la comisión real vive en el movimiento de saldo del cargo.
-      params: { expand: ["payment_intent.latest_charge.balance_transaction"] },
-    });
+    const path = `/v1/checkout/sessions/${sessionId}`;
+    try {
+      return await this.request<StripeSession>("GET", path, {
+        account,
+        // MM-008: la comisión real vive en el movimiento de saldo del cargo.
+        params: { expand: ["payment_intent.latest_charge.balance_transaction"] },
+      });
+    } catch (error) {
+      // MM-010: si Stripe rechaza la expansión (4xx: permiso de la cuenta conectada,
+      // expansión no admitida), la comisión no puede impedir que se aplique el
+      // pago: una sola vez sin `balance_transaction` (comisión null → estimada).
+      // Red, 5xx y 429 siguen el camino de siempre (reintento del aviso).
+      if (
+        !(error instanceof StripeHttpError) ||
+        error.httpStatus < 400 ||
+        error.httpStatus >= 500 ||
+        error.httpStatus === 429
+      )
+        throw error;
+      log.warn("payments.stripe_fee_expand_rejected", { status: error.httpStatus });
+      return this.request<StripeSession>("GET", path, {
+        account,
+        params: { expand: ["payment_intent"] },
+      });
+    }
   }
 }
 

@@ -26,8 +26,12 @@ utilidad neta = utilidad de producto
 
 Con el interruptor **«Comisión real del procesador»** (`real_payment_fees`, apagado por defecto; necesita Rentabilidad), PRUVA guarda la comisión que la pasarela dice haber cobrado en cada pago aprobado y la usa en lugar de la estimada.
 
-- **Mercado Pago:** la suma de los renglones de `fee_details` que paga quien cobra (`fee_payer = collector`). Lo que paga el comprador (por ejemplo, meses sin intereses a su cargo) no cuenta.
+- **Mercado Pago:** la suma de los renglones de `fee_details` del tipo `mercadopago_fee` que paga quien cobra (`fee_payer = collector`). Desde MM-010:
+  - **Solo la comisión de Mercado Pago.** `application_fee` (la de una plataforma intermediaria) y cualquier otro tipo no cuentan; tampoco lo que paga el comprador (por ejemplo, meses sin intereses a su cargo).
+  - **Lista vacía no es comisión de $0.** Mercado Pago manda `fee_details: []` mientras aún no calcula la comisión. Si no hay ningún renglón que cuente (lista vacía, solo del comprador o ausente), no se registra nada y el pago usa la estimada. Cuando un aviso posterior del mismo pago trae la comisión, se guarda entonces.
+  - Un renglón `mercadopago_fee` del cobrador con importe 0 sí es una comisión real de $0.
 - **Stripe:** el `fee` del movimiento de saldo del cargo (`balance_transaction`). En cargos directos de Stripe Connect incluye la comisión de Stripe y la de la plataforma, si la hay.
+  - **Si Stripe no devuelve la comisión:** si la cuenta rechaza pedir el movimiento de saldo (un error 4xx, por ejemplo por permisos), PRUVA repite la consulta una vez sin él, aplica el pago igual y usa la estimada. En el registro queda solo el código del error.
 - **Real o estimada, pago por pago:** si un pago tiene comisión real, se usa esa; si no, la estimada de arriba. La tarjeta «Comisiones» dice «N de M pagos con comisión real; el resto, estimada».
 - **Solo pagos nuevos:** cubre los pagos que lleguen (por aviso de la pasarela o por reconciliación) desde que se enciende. No se traen comisiones de pagos anteriores.
 - **Nunca se inventa:** si la pasarela no informa la comisión, si el monto no se puede leer con certeza, o si no cuadra con el pago (otra tienda, otro proveedor, otra moneda, pago no aprobado, comisión mayor que el pago), no se guarda y ese pago sigue con la estimada.

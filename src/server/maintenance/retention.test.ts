@@ -28,11 +28,19 @@ function result(over: Partial<RetentionResult> = {}): RetentionResult {
 }
 
 /** Base falsa: cada llamada a system.purge_retention devuelve el siguiente lote. */
-function fakeDb(batches: RetentionResult[]) {
+function fakeDb(batches: RetentionResult[], opts: { planFails?: boolean } = {}) {
   const queries: string[] = [];
   const hooks: string[] = [];
+  const plans: string[] = [];
   const db = ((strings: TemplateStringsArray) => {
     const sql = strings.join("?");
+    // MM-010: el ajuste de funciones por plan, una vez por corrida y aislado.
+    if (sql.includes("reconcile_plan_features")) {
+      plans.push(sql);
+      return opts.planFails
+        ? Promise.reject(Object.assign(new Error("boom"), { code: "57014" }))
+        : Promise.resolve([{ n: 2 }]);
+    }
     // MM-009: la purga de entregas de webhooks va aparte, una vez por corrida.
     if (sql.includes("purge_webhook_deliveries")) {
       hooks.push(sql);
@@ -42,7 +50,7 @@ function fakeDb(batches: RetentionResult[]) {
     const r = batches[queries.length - 1] ?? result();
     return Promise.resolve([{ r }]);
   }) as unknown as Sql;
-  return { db, queries, hooks };
+  return { db, queries, hooks, plans };
 }
 
 async function run(db: Sql, deadline = Date.now() + 60_000) {
@@ -69,6 +77,24 @@ describe("data.retention (ADR-060)", () => {
     expect(hooks).toHaveLength(1);
     expect(hooks[0]).toContain("system.purge_webhook_deliveries()");
     expect(log).toContain('"webhook_deliveries":7');
+  });
+
+  it("ajusta las funciones por plan una vez y registra cuántas apagó (MM-010)", async () => {
+    const { db, plans } = fakeDb([result()]);
+    const log = await run(db);
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toContain("system.reconcile_plan_features(500)");
+    expect(log).toContain('"plan_features_off":2');
+  });
+
+  it("si el ajuste por plan falla, la limpieza termina y queda solo el código (MM-010)", async () => {
+    const { db, queries } = fakeDb([result({ jobs: 3 })], { planFails: true });
+    const log = await run(db);
+    expect(queries).toHaveLength(1);
+    expect(log).toContain('"code":"57014"');
+    expect(log).not.toContain("boom");
+    expect(log).toContain('"jobs":3');
+    expect(log).toContain('"plan_features_off":null');
   });
 
   it("repite mientras quede trabajo y suma los lotes", async () => {

@@ -40,10 +40,22 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
     }
     // MM-009: entregas de webhooks entregadas o muertas de más de 90 días (un lote de 1,000).
     const [hooks] = await deps.db<{ n: number }[]>`select system.purge_webhook_deliveries() as n`;
+    // MM-010: apaga las funciones que la organización ya no tiene en su plan (nunca
+    // enciende nada). Va aparte: si falla, la limpieza de arriba ya quedó hecha.
+    let planFeaturesOff: number | null = null;
+    try {
+      const [r] = await deps.db<{ n: number }[]>`select system.reconcile_plan_features(500) as n`;
+      planFeaturesOff = r?.n ?? 0;
+    } catch (error) {
+      log.warn("Ajuste de funciones por plan falló", {
+        code: (error as { code?: string } | null)?.code ?? "unknown",
+      });
+    }
     // Lo que quede lo toma la corrida de mañana (o la siguiente ejecución del día).
     log.info("Retención de datos aplicada", {
       ...total,
       webhook_deliveries: hooks?.n ?? 0,
+      plan_features_off: planFeaturesOff,
       batches,
       pending: more,
     });

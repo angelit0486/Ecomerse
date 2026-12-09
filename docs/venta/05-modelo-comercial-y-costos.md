@@ -126,3 +126,18 @@ Lectura:
 3. Horas de soporte por tienda en los primeros 3 meses.
 4. Tipo de cambio y forma de facturar.
 5. Costo de adquisición por cliente (visitas y cierre): sin datos todavía.
+
+## 9. Qué función depende de qué entitlement (MM-010)
+
+Tres funciones de la tienda se venden por plan. Sin el entitlement, la tienda no las puede encender en _Ajustes → Funciones_ y ve «Tu plan no la incluye. Pídela a tu asesor o cambia de plan.». No hay precios ni nombres de plan en el código: el propietario decide qué plan incluye cada cosa.
+
+| Función (interruptor de tienda)                    | Entitlement del plan |
+| -------------------------------------------------- | -------------------- |
+| API pública y webhooks (`public_api`)              | `api_access`         |
+| Comisión real del procesador (`real_payment_fees`) | `advanced_analytics` |
+| Utilidad por canal (`profit_by_channel`)           | `advanced_analytics` |
+
+- **También cuentan:** un override de entitlement de la organización (desde la plataforma) o un override del interruptor a favor de la organización o del plan. Así se regala o se prueba una función sin cambiar el plan.
+- **Al bajar de plan:** el ajuste diario (`data.retention`) apaga la función en las tiendas que ya no la tienen y lo deja en la auditoría con la razón «plan». Nunca enciende nada. Mientras tanto, la pantalla dice «Se apagará en el próximo ajuste diario». Si la organización recupera el plan, la tienda la puede volver a encender.
+- **Con el plan, la función queda disponible y la tienda decide.** Una tienda que nunca tocó el interruptor la ve encendida si su plan la incluye (así funciona `app.flag_enabled`, que no cambia). Las tiendas que ya tenían el plan al aplicar la migración `20261214000100` quedaron con el interruptor apagado tal como estaba: nada se encendió solo.
+- **Nota para el propietario:** para vender la API hay que poner `api_access = true` al plan correspondiente en _Plataforma → Planes_; para la comisión real y la utilidad por canal, `advanced_analytics = true`. Hasta entonces, ninguna tienda nueva las puede encender.

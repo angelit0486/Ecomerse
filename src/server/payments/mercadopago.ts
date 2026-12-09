@@ -105,8 +105,13 @@ export function normalizeMercadoPagoStatus(status: string): NormalizedPayment["s
 }
 
 /**
- * Comisión real de un cobro de Mercado Pago (MM-008): suma de los renglones que
- * paga quien cobra. Sin renglones, o con un monto ilegible, `null` (no se inventa).
+ * Comisión real de un cobro de Mercado Pago (MM-008, corregida en MM-010): suma
+ * de los renglones `mercadopago_fee` que paga quien cobra (`collector`). Otros
+ * conceptos (`application_fee` de una plataforma, `financing_fee` del comprador)
+ * no son la comisión del procesador y no entran. Sin ningún renglón que cuente
+ * (ausente, lista vacía mientras Mercado Pago aún no la calcula, o solo del
+ * comprador), o con un monto ilegible, `null`: el pago sigue con la estimada y
+ * no se inventa un 0. Si un aviso posterior trae la comisión, se registra.
  */
 export function mercadoPagoProcessorFee(
   p: MercadoPagoPayment,
@@ -115,12 +120,15 @@ export function mercadoPagoProcessorFee(
   const currency = String(p.currency_id ?? "").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) return null;
   let total = 0;
+  let rows = 0;
   for (const row of p.fee_details) {
-    if (!row || row.fee_payer !== "collector") continue;
+    if (!row || row.fee_payer !== "collector" || row.type !== "mercadopago_fee") continue;
     const cents = toCents(row.amount);
     if (cents < 0) return null;
     total += cents;
+    rows += 1;
   }
+  if (rows === 0) return null;
   return Number.isSafeInteger(total) ? { amount: total, currency } : null;
 }
 

@@ -72,6 +72,19 @@ begin
   set local session_replication_role = origin;
   return v;
 end $$;
+-- MM-010: estas funciones se venden por plan; la prueba le da el plan a sus organizaciones.
+insert into public.organization_entitlement_overrides (organization_id, key, value_bool, reason)
+select distinct s.organization_id, k.key, true, 'Prueba MM-010: plan con la función'
+  from public.stores s, unnest(array['api_access', 'advanced_analytics']) as k(key)
+ where s.id in (tests.fx('store_a'), tests.fx('store_b'))
+on conflict do nothing;
+-- Con el plan y sin override propio, app.flag_enabled las daría por encendidas: la tienda
+-- empieza con ellas apagadas, como deja la migración a las que ya tenían el plan.
+insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
+select f.key, 'store', s.id, false, app.store_toggle_reason()
+  from public.stores s, unnest(array['public_api', 'real_payment_fees', 'profit_by_channel']) as f(key)
+ where s.id in (tests.fx('store_a'), tests.fx('store_b'))
+on conflict do nothing;
 grant execute on all functions in schema tests to authenticated;
 
 select tests.set_fx('v1', tests.net_variant(tests.fx('store_a'), 'termo', 4000));
@@ -220,7 +233,7 @@ select tests.logout();
 select ok(not has_function_privilege('anon', 'public.profit_by_channel(uuid, date, date)', 'execute')
           and has_function_privilege('authenticated', 'public.profit_by_channel(uuid, date, date)', 'execute'),
           'solo authenticated la ejecuta');
-select is(public.app_schema_version(), '20261213000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261214000100', 'versión del esquema');
 
 select * from finish();
 rollback;

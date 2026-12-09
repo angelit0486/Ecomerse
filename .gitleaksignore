@@ -19,3 +19,8 @@ b1a963b06ebbec0b7c8ed3e25b2e9c22123ebf88:src/server/payments/readiness.test.ts:s
 # commit siguiente lo cambia por un valor sin entropía (pruva_000000000000);
 # esta huella solo cubre ese commit ya publicado, sin reescribir la historia.
 5f8e1ab370aa5653c236e43c3e76ef85b38eda8f:src/app/admin/[storeHandle]/ajustes/integraciones/page.test.tsx:generic-api-key:98
+# Falso positivo (regla stripe-access-token) en el commit 639b196 (MM-010): clave
+# FICTICIA de Stripe en la prueba de integración del rechazo 4xx de la expansión.
+# El commit siguiente usa el mismo valor que el resto del archivo y lleva
+# gitleaks:allow; esta huella solo cubre ese commit ya publicado.
+639b196eb493ec1e383080b9c8d63b418cd39826:tests/integration/stripe-webhook.test.ts:stripe-access-token:254

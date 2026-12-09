@@ -14,7 +14,10 @@ function cutoffTime(config: CutoffConfig): string {
  * Cuenta regresiva a la hora de corte de envío (solo con un look que la define).
  * El servidor ya la dibuja con su hora (`serverNow`): el primer texto es el
  * definitivo y la página no salta al cargar (antes, la regla fija ocupaba dos
- * renglones en el celular y todo bajaba 16 px, CLS 0.13–0.23). Sin `serverNow`
+ * renglones en el celular y todo bajaba 16 px, CLS 0.13–0.23). La franja además
+ * reserva su alto (MM-010): antes medía 41 px con el reloj y 37 px sin él, y en
+ * CI el texto de madrugada pasaba a dos renglones al cargar la fuente (20 px,
+ * CLS 0.28). Sin `serverNow`
  * (o sin JavaScript) muestra la regla fija. Sin aria-live: un lector de
  * pantalla no la repite cada segundo.
  *
@@ -81,7 +84,10 @@ export function DeliveryCountdown({
   return (
     <aside
       aria-label="Hora de corte de envío"
-      className="sf-cutoff border-b border-[var(--sf-border)] px-4 py-2 text-center text-sm"
+      // Alto reservado (MM-010): con o sin la píldora del reloj, en uno o dos renglones y
+      // con cualquier fuente (en CI el texto de madrugada salta a dos renglones al cargar
+      // la tipografía), la franja mide lo mismo y no empuja la página.
+      className="sf-cutoff flex min-h-16 items-center justify-center border-b border-[var(--sf-border)] px-4 py-2 text-center text-sm lg:min-h-[2.625rem]"
     >
       <p>{text}</p>
     </aside>
