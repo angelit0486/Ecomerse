@@ -144,7 +144,11 @@ describe("reconciliación de reembolsos con la tienda", () => {
 
   it("tienda listada: el reembolso va con el token de la plataforma", async () => {
     const { fetchImpl, provider } = setup(new Set([LISTED]));
-    await reconcileRefunds({ db: rows(LISTED), log: { warn } as never, mercadopago: () => provider });
+    await reconcileRefunds({
+      db: rows(LISTED),
+      log: { warn } as never,
+      mercadopago: () => provider,
+    });
     expect(fetchImpl).toHaveBeenCalled();
     expect(bearer(fetchImpl)).toBe(`Bearer ${PLATFORM}`);
   });

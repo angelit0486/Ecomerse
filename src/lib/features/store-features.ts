@@ -74,7 +74,7 @@ export const STORE_FEATURES: Record<string, StoreFeatureCopy> = {
   safety_margin: {
     title: "Margen de seguridad",
     description:
-      "Cada día revisa el margen de tus productos con su costo. Si alguno queda por debajo del mínimo que elijas, te avisa; si lo pides, también lo pausa para no vender con pérdida. Tú decides cuándo reactivarlo.",
+      "Cada día revisa el margen de tus productos con su costo. Si alguno queda por debajo del mínimo que elijas, te avisa; si lo pides, también lo pausa para no vender con pérdida. Tú decides cuándo reactivarlo. Necesita «Rentabilidad» encendida.",
     where: "Este panel, en «Vender» → Rentabilidad",
   },
   email_texts: {

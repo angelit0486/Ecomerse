@@ -40,7 +40,10 @@ export function createCatalogHandlers(deps: CatalogJobDeps): Array<[string, JobH
     const paused = rows.filter((r) => r.action === "paused");
     for (const store of new Set(paused.map((r) => r.store_id))) deps.onPublished?.(store);
     if (rows.length > 0) {
-      log.info("Margen de seguridad", { paused: paused.length, warned: rows.length - paused.length });
+      log.info("Margen de seguridad", {
+        paused: paused.length,
+        warned: rows.length - paused.length,
+      });
     }
   };
   /**
