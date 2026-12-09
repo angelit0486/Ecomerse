@@ -71,6 +71,9 @@ export default async function IntegrationsPage({ params }: Props) {
 
   const webhooksReady = webhookSealKey() !== null;
   const endpointUrl = new Map((endpoints.data ?? []).map((e) => [e.id as string, e.url as string]));
+  const endpointActive = new Map(
+    (endpoints.data ?? []).map((e) => [e.id as string, e.active === true]),
+  );
   const base = `/api/v1`;
 
   return (
@@ -209,40 +212,52 @@ export default async function IntegrationsPage({ params }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {(deliveries.data ?? []).map((d) => (
-                    <tr key={d.id as string} className="border-b border-border">
-                      <td className="p-2">
-                        {EVENT_LABELS[d.event_type as string] ?? (d.event_type as string)}
-                      </td>
-                      <td className="max-w-48 truncate p-2">
-                        {endpointUrl.get(d.endpoint_id as string) ?? "—"}
-                      </td>
-                      <td className="p-2">
-                        {DELIVERY_STATUS_LABELS[d.status as string] ?? (d.status as string)}
-                        {d.status === "failed" ? (
-                          <span className="block text-fg-muted">
-                            Próximo: {fmt(d.next_attempt_at as string)}
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="p-2">{d.attempts as number}</td>
-                      <td className="p-2">
-                        {(d.response_status as number | null) ??
-                          (d.last_error as string | null) ??
-                          "—"}
-                      </td>
-                      <td className="p-2">
-                        {d.status === "failed" ||
-                        d.status === "dead" ||
-                        stuckPending(d.status as string, d.next_attempt_at as string) ? (
-                          <RetryDeliveryButton
-                            storeHandle={storeHandle}
-                            deliveryId={d.id as string}
-                          />
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
+                  {(deliveries.data ?? []).map((d) => {
+                    // MM-013 A.1: una pendiente vencida hace más de 15 min está detenida
+                    // (sin job). La reencola el ajuste diario o reactivar el destino; el
+                    // reintento manual solo se ofrece con el destino activo (esta página
+                    // solo existe con `public_api` encendido).
+                    const stalled = stuckPending(d.status as string, d.next_attempt_at as string);
+                    const active = endpointActive.get(d.endpoint_id as string) === true;
+                    return (
+                      <tr key={d.id as string} className="border-b border-border">
+                        <td className="p-2">
+                          {EVENT_LABELS[d.event_type as string] ?? (d.event_type as string)}
+                        </td>
+                        <td className="max-w-48 truncate p-2">
+                          {endpointUrl.get(d.endpoint_id as string) ?? "—"}
+                        </td>
+                        <td className="p-2">
+                          {DELIVERY_STATUS_LABELS[d.status as string] ?? (d.status as string)}
+                          {d.status === "failed" ? (
+                            <span className="block text-fg-muted">
+                              Próximo: {fmt(d.next_attempt_at as string)}
+                            </span>
+                          ) : null}
+                          {stalled ? (
+                            <span className="block text-fg-muted">
+                              Detenida: se reintentará al reactivar los webhooks o en el ajuste
+                              diario.
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="p-2">{d.attempts as number}</td>
+                        <td className="p-2">
+                          {(d.response_status as number | null) ??
+                            (d.last_error as string | null) ??
+                            "—"}
+                        </td>
+                        <td className="p-2">
+                          {active && (d.status === "failed" || d.status === "dead" || stalled) ? (
+                            <RetryDeliveryButton
+                              storeHandle={storeHandle}
+                              deliveryId={d.id as string}
+                            />
+                          ) : null}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

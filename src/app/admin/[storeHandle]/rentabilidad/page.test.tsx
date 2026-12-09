@@ -97,12 +97,12 @@ const base: ProfitReport = {
 
 const m = (cents: number) => formatMoney(cents, "MXN");
 
-async function renderPage(report: ProfitReport, permissions = EDITOR) {
+async function renderPage(report: ProfitReport, permissions = EDITOR, csv?: string) {
   mocks.report = report;
   mocks.permissions = new Set(permissions);
   const ui = await ProfitPage({
     params: Promise.resolve({ storeHandle: "tienda" }),
-    searchParams: Promise.resolve({}),
+    searchParams: Promise.resolve(csv ? { csv } : {}),
   });
   return render(ui);
 }
@@ -482,5 +482,20 @@ describe("Enlace a utilidad por canal (MM-009)", () => {
     expect(screen.getByRole("link", { name: "Ver utilidad por canal" }).getAttribute("href")).toBe(
       "/admin/tienda/rentabilidad/canales",
     );
+  });
+});
+
+describe("Descarga CSV (MM-013)", () => {
+  it("el botón baja la vista por pedido con el rango que se ve", async () => {
+    await renderPage(base);
+    const href = screen.getByRole("link", { name: "Descargar CSV" }).getAttribute("href");
+    expect(href).toBe(
+      `/admin/tienda/rentabilidad/exportar?desde=${base.from.slice(0, 10)}&hasta=${base.to.slice(0, 10)}&vista=pedidos`,
+    );
+  });
+
+  it("explica cuando el periodo tiene demasiados pedidos", async () => {
+    await renderPage(base, EDITOR, "muchas");
+    expect(screen.getByRole("alert").textContent).toContain("periodo más corto");
   });
 });

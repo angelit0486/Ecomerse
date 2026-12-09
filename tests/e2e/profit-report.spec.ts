@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 
@@ -247,6 +248,43 @@ test("rentabilidad: apagada no aparece; utilidad con el costo del día de la ven
   ).toBeVisible();
   await expect(page.getByRole("status")).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
+
+  // ---- Descarga CSV (MM-013): las mismas cifras que la pantalla, sin datos del cliente.
+  const [channelCsv] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Descargar CSV" }).click(),
+  ]);
+  expect(channelCsv.suggestedFilename()).toMatch(/-utilidad-por-canal-\d{4}-\d{2}-\d{2}-a-/);
+  const channelText = await readFile((await channelCsv.path())!, "utf8");
+  const channelLines = channelText
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .split("\r\n");
+  expect(channelLines[0]).toBe(
+    "Canal,Pedidos,Ingresos,Utilidad (pedidos completos),Comisiones,Costo de envío,Envío cobrado sin impuesto,Utilidad neta,Pedidos en la utilidad neta,Pedidos fuera",
+  );
+  expect(channelLines.find((l) => l.startsWith("Tienda en línea,"))).toContain(",14.76,");
+  expect(channelLines.at(-1)).toMatch(/^Total,.*,119\.24,\d+,\d+$/);
+
+  await page.goto(`${base}/rentabilidad`);
+  const [orderCsv] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Descargar CSV" }).click(),
+  ]);
+  expect(orderCsv.suggestedFilename()).toMatch(/-utilidad-por-pedido-/);
+  const orderText = await readFile((await orderCsv.path())!, "utf8");
+  const orderLines = orderText
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .split("\r\n");
+  expect(orderLines[0]).toBe(
+    "Pedido,Fecha,Canal,Ingresos,Costo de producto,Reembolsos,Comisión de pago,Comisión real,Envío cobrado sin impuesto,Costo de envío,Utilidad,Utilidad neta,Costos completos",
+  );
+  const paidRow = orderLines.find((l) => l.endsWith(",119.24,sí"));
+  expect(paidRow).toContain(",Tienda en línea,200.00,");
+  expect(paidRow).toContain(",14.76,no,");
+  expect(orderText).not.toContain("@example.test");
+
   await channelToggle(false);
   expect((await page.goto(`${base}/rentabilidad/canales`))?.status()).toBe(404);
 });
@@ -260,6 +298,12 @@ test("otra tienda no ve la rentabilidad ni el costo de envío de esta", async ({
   expect((await page.goto(`${base}/rentabilidad`))?.status()).toBe(404);
   expect((await page.goto(`${base}/pedidos/${orderId}`))?.status()).toBe(404);
   expect((await page.goto(`${base}/rentabilidad/canales`))?.status()).toBe(404);
+  // Ni la descarga CSV (MM-013): nunca responde un archivo a quien no es de la tienda.
+  const csv = await page.request.get(`${base}/rentabilidad/exportar?vista=pedidos`, {
+    maxRedirects: 0,
+  });
+  expect([403, 404]).toContain(csv.status());
+  expect(csv.headers()["content-type"] ?? "").not.toContain("text/csv");
   // Ni por la API: la RPC exige pertenecer a la tienda.
   const err = await admin
     .begin(async (sql) => {

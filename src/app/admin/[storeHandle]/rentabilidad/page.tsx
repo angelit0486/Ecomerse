@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { centsToInput, formatMoney } from "@/lib/money/format";
+import { profitCsvErrorMessage, profitCsvHref } from "@/lib/profit/export";
 import {
   bpsLabel,
   bpsToInput,
@@ -61,7 +62,7 @@ export default async function ProfitPage({
   searchParams,
 }: {
   params: Promise<{ storeHandle: string }>;
-  searchParams: Promise<{ rango?: string }>;
+  searchParams: Promise<{ rango?: string; csv?: string }>;
 }) {
   const [{ storeHandle }, sp] = await Promise.all([params, searchParams]);
   const ctx = await getStoreContextForPage(storeHandle);
@@ -89,6 +90,7 @@ export default async function ProfitPage({
 
   const m = (cents: number) => formatMoney(cents, ctx.store.currency);
   const base = `/admin/${ctx.store.handle}`;
+  const csvError = profitCsvErrorMessage(sp.csv);
   const withCost = revenueWithCost(report);
   const canOrders = hasPermission(ctx, "orders.read");
   const canEditProducts =
@@ -156,19 +158,33 @@ export default async function ProfitPage({
             </p>
           )}
         </div>
-        <nav aria-label="Periodo" className="flex gap-1 text-sm">
-          {Object.entries(PROFIT_RANGES).map(([key, r]) => (
-            <Link
-              key={key}
-              href={`${base}/rentabilidad?rango=${key}`}
-              aria-current={key === rangeKey ? "page" : undefined}
-              className={`inline-flex min-h-11 items-center rounded-md border px-3 py-1 md:min-h-0 ${key === rangeKey ? "border-fg font-medium" : "border-border"}`}
-            >
-              {r.label}
-            </Link>
-          ))}
-        </nav>
+        <div className="flex flex-wrap items-center gap-2">
+          <nav aria-label="Periodo" className="flex gap-1 text-sm">
+            {Object.entries(PROFIT_RANGES).map(([key, r]) => (
+              <Link
+                key={key}
+                href={`${base}/rentabilidad?rango=${key}`}
+                aria-current={key === rangeKey ? "page" : undefined}
+                className={`inline-flex min-h-11 items-center rounded-md border px-3 py-1 md:min-h-0 ${key === rangeKey ? "border-fg font-medium" : "border-border"}`}
+              >
+                {r.label}
+              </Link>
+            ))}
+          </nav>
+          {/* MM-013: la descarga usa el mismo rango que se ve en pantalla. */}
+          <a
+            href={profitCsvHref(base, "pedidos", report.from, report.to)}
+            className="inline-flex min-h-11 items-center rounded-md border border-border px-3 py-1 text-sm font-medium md:min-h-0"
+          >
+            Descargar CSV
+          </a>
+        </div>
       </header>
+      {csvError && (
+        <p role="alert" className="rounded-md border border-fg p-4 text-sm">
+          {csvError}
+        </p>
+      )}
 
       {report.orders === 0 ? (
         <p role="status" className="rounded-md border border-border p-4 text-sm">

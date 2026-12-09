@@ -33,7 +33,18 @@ export function classifyConflict(path: string, hunks?: string): string | null;
 export function resolveConflict(
   clase: string | null,
   pr: number | null,
-): "theirs" | "ours" | "union";
+): "theirs" | "ours" | "union" | "lineas";
+export const MIGRATION_LINE: RegExp;
+export function resolveMigrationLines(merged: string): {
+  text: string;
+  hunks: number;
+  unterminated: boolean;
+};
+export function missingMigrationEntries(
+  oursText: string,
+  theirsText: string,
+  resultText: string,
+): string[];
 export function checkConflicts(
   conflicts: { path: string; hunks?: string }[],
   pr?: number | null,

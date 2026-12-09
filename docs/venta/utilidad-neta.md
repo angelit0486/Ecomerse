@@ -52,6 +52,17 @@ Con el interruptor **«Utilidad por canal»** (`profit_by_channel`, apagado por 
 - **Qué queda fuera:** los pedidos sin costo de envío capturado o con productos sin costo. El panel lo dice: «Solo suma pedidos con todos sus costos capturados: N pedidos quedan fuera».
 - **Cuadra con el reporte:** la suma de los canales es el total, y el total es la utilidad neta del reporte, con la comisión real donde existe (pruebas en `166_profit_by_channel.test.sql`).
 
+## Descarga en CSV (MM-013)
+
+En _Rentabilidad_ y en _Utilidad por canal_, **«Descargar CSV»** baja el periodo que se ve en pantalla, para la dueña o su contador:
+
+- **Por pedido:** pedido, fecha (zona horaria de la tienda), canal, ingresos, costo de producto, reembolsos, comisión de pago, si la comisión es real, envío cobrado sin impuesto, costo de envío, utilidad, utilidad neta y «costos completos». Un pedido con costos incompletos deja la utilidad (o la utilidad neta) **vacía**, nunca en cero.
+- **Por canal:** los mismos renglones de la pantalla y el total.
+- **Formato:** montos en pesos con dos decimales (calculados desde centavos, sin redondeos), UTF-8 con BOM para que Excel lea los acentos, y protección contra fórmulas.
+- **Sin datos del cliente:** ni nombre, ni correo, ni teléfono, ni dirección.
+- **Límites:** hasta 366 días y 20,000 pedidos por descarga; si se pasa, el panel pide un periodo más corto. Los mismos permisos e interruptores que la pantalla, y cada descarga queda en la auditoría (`export.requested`).
+- **Cuadra con la pantalla:** la suma de las filas es el total del reporte (pruebas en `171_profit_order_rows.test.sql`).
+
 ## Nunca se inventan datos
 
 - Un pedido con envío y **sin** costo de envío capturado **no entra** en la utilidad neta. Se cuenta aparte y el panel avisa: «Faltan N pedidos sin costo de envío».
@@ -64,4 +75,4 @@ Con el interruptor **«Utilidad por canal»** (`profit_by_channel`, apagado por 
 - **Cambiar la comisión o capturar el costo de envío:** además, permiso de ajustes de la tienda (`store.update`).
 - Ninguna tienda ve ni cambia los datos de otra (RLS forzado; pruebas en `supabase/tests/database/159_profit_net.test.sql`).
 
-Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`) y `20261213000200_profit_by_channel.sql`.
+Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`) `20261213000200_profit_by_channel.sql` y `20261217000200_profit_order_rows.sql` (una sola copia del cálculo por pedido y la descarga CSV).

@@ -44,7 +44,7 @@ create function tests.store_overrides(p_store uuid) returns text[] language sql 
 grant execute on all functions in schema tests to authenticated;
 
 -- ------------------------------------------------ 1. Versión
-select is(public.app_schema_version(), '20261216000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261217000200', 'versión del esquema');
 
 -- Antes de crear nada: la tienda original de B (con el plan) resuelve encendido.
 select is(app.flag_enabled('public_api', tests.fx('store_b')), true,

@@ -26,9 +26,13 @@
 #     --con-actual  agrega la rama actual (HEAD) como último paso.
 #     --sin-base    solo comprobaciones estáticas y simulacro (no toca ninguna base).
 # Base: CADENA_DATABASE_URL (por defecto postgres://postgres:postgres@localhost:5432/postgres).
-#   Solo se acepta 127.0.0.1, localhost o ::1. Nunca se imprime.
+#   Solo se acepta 127.0.0.1, localhost o ::1, sin parámetros de consulta (?host=,
+#   ?hostaddr=, ?service=…) ni fragmento. Nunca se imprime. El script borra de su
+#   entorno PGHOST, PGHOSTADDR, PGSERVICE, PGSERVICEFILE y PGPORT antes de llamar a
+#   psql, para que ninguna variable de libpq lo desvíe de la URL ya comprobada.
 # Antes: `git fetch origin` para tener las ramas al día (este script no lo hace).
-# Salida: ruta del informe Markdown. Código ≠ 0 si algo falla.
+# Salida: el informe Markdown en la salida estándar. El directorio temporal se
+# borra al terminar. Código ≠ 0 si algo falla.
 # =============================================================================
 set -euo pipefail
 
@@ -47,6 +51,10 @@ for arg in "$@"; do
   esac
 done
 
+# libpq lee estas variables además de la URL; se borran para que solo cuente la
+# URL comprobada (MM-013 A.2). Se eligió borrarlas, y no rechazarlas, porque es lo
+# más simple y no depende de interpretar sus valores.
+unset PGHOST PGHOSTADDR PGSERVICE PGSERVICEFILE PGPORT
 export CADENA_DATABASE_URL="${CADENA_DATABASE_URL:-postgres://postgres:postgres@localhost:5432/postgres}"
 if [ "$USE_DB" = 1 ]; then
   node "$LOGIC" url-local >/dev/null || { echo "✗ CADENA_DATABASE_URL no es una base local; no se ensaya nada" >&2; exit 3; }
@@ -57,9 +65,9 @@ DB="cadena_ensayo_$$"
 DB_CREATED=0
 ADMIN_URL="$CADENA_DATABASE_URL"
 cleanup() {
-  [ -d "$TMP/sim" ] && rm -rf -- "$TMP/sim"
-  rm -rf -- "$TMP"/paso-* 2>/dev/null || true
   if [ "$DB_CREATED" = 1 ]; then psql -X -q -d "$ADMIN_URL" -c "drop database if exists $DB" >/dev/null 2>&1 || true; fi
+  # Solo el directorio que creó mktemp; nada fuera de él.
+  case "$TMP" in */ensayo-cadena.*) rm -rf -- "$TMP" ;; esac
 }
 trap cleanup EXIT
 
@@ -152,6 +160,7 @@ while IFS="|" read -r pr rama base ref; do
   # los PRs en orden). Solo en el clon temporal; sus commits se borran con él.
   fusion_json=null
   fusionado_json=null
+  lineas_json=null
   if [ -z "$prev_ref" ]; then
     git -C "$TMP/sim" checkout -q -f --detach "$(sim_ref "$ref")"
   else
@@ -178,6 +187,16 @@ while IFS="|" read -r pr rama base ref; do
               git -C "$TMP/sim" show ":2:$p" > "$TMP/u-ours"
               git -C "$TMP/sim" show ":3:$p" > "$TMP/u-theirs"
               git merge-file -q --union -p "$TMP/u-ours" "$TMP/u-base" "$TMP/u-theirs" > "$TMP/sim/$p" || true ;;
+            lineas)
+              # Unión de las líneas de migración de los dos lados (MM-013 A.4); el
+              # resto (versión final, tipos de job) del PR que entra.
+              git -C "$TMP/sim" show ":1:$p" > "$TMP/u-base" 2>/dev/null || : > "$TMP/u-base"
+              git -C "$TMP/sim" show ":2:$p" > "$TMP/u-ours"
+              git -C "$TMP/sim" show ":3:$p" > "$TMP/u-theirs"
+              git merge-file -q -p "$TMP/u-ours" "$TMP/u-base" "$TMP/u-theirs" > "$TMP/u-marcas" || true
+              node "$LOGIC" lineas "$TMP/u-marcas" "$TMP/u-ours" "$TMP/u-theirs" "$TMP/sim/$p" \
+                | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(JSON.stringify({ path: process.argv[1], ...r }))' "$p" \
+                >> "$TMP/lineas-$i.jsonl" ;;
             ours) git -C "$TMP/sim" checkout -q --ours -- "$p" ;;
             *) git -C "$TMP/sim" checkout -q --theirs -- "$p" ;;
           esac
@@ -186,6 +205,16 @@ while IFS="|" read -r pr rama base ref; do
     if git -C "$TMP/sim" rev-parse -q --verify MERGE_HEAD >/dev/null; then
       sim_git commit -q --no-verify -m "simulacro: fusiona $rama" >/dev/null
     fi
+    # Ninguna línea de migración ni tipo de job de los dos lados se pierde.
+    lineas_json=$(node -e '
+      const fs = require("fs");
+      const rows = fs.existsSync(process.argv[1])
+        ? fs.readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(JSON.parse) : [];
+      const bad = rows.filter(r => !r.ok);
+      console.log(JSON.stringify(rows.length === 0 ? null : { id: "lineas-de-migracion", ok: bad.length === 0,
+        detail: bad.length ? bad.map(r => `${r.path}: faltan ${r.faltan.join(", ") || "(marcas sin cerrar)"}`).join("; ")
+                           : `${rows.length} archivo(s) con todas las líneas de los dos lados` }));
+    ' "$TMP/lineas-$i.jsonl")
     # El resultado fusionado debe quedar coherente en su versión del esquema.
     node "$LOGIC" estatico - "$TMP/sim" na > "$TMP/fusionado-$i.json"
     fusionado_json=$(node -e '
@@ -201,11 +230,11 @@ while IFS="|" read -r pr rama base ref; do
   [ "$first" = 1 ] || echo "," >> "$TMP/pasos.json"
   first=0
   node -e '
-    const [pr, rama, base, est, db, fu, fz] = process.argv.slice(1);
+    const [pr, rama, base, est, db, fu, fz, li] = process.argv.slice(1);
     console.log(JSON.stringify({ pr: pr ? Number(pr) : null, rama, base: base || null,
       estatico: JSON.parse(require("fs").readFileSync(est, "utf8")), db: JSON.parse(db),
-      fusion: JSON.parse(fu), fusionado: JSON.parse(fz) }));
-  ' "$pr" "$rama" "$base" "$TMP/estatico-$i.json" "$db_json" "$fusion_json" "$fusionado_json" >> "$TMP/pasos.json"
+      fusion: JSON.parse(fu), fusionado: JSON.parse(fz), lineas: JSON.parse(li) }));
+  ' "$pr" "$rama" "$base" "$TMP/estatico-$i.json" "$db_json" "$fusion_json" "$fusionado_json" "$lineas_json" >> "$TMP/pasos.json"
 
   prev_dir="$dir"
   prev_ref="$ref"
@@ -214,9 +243,9 @@ done < "$TMP/pasos.tsv"
 echo "]" >> "$TMP/pasos.json"
 
 # Los directorios de cada paso se borran al salir; el anterior debe vivir hasta aquí.
+# El informe sale por la salida estándar; el directorio temporal se borra al salir.
 set +e
-node "$LOGIC" informe "$TMP/pasos.json" > "$TMP/informe.md"
+node "$LOGIC" informe "$TMP/pasos.json"
 status=$?
 set -e
-echo "Informe: $TMP/informe.md"
 exit $status

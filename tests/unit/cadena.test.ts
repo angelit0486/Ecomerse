@@ -5,9 +5,11 @@ import {
   checkStep,
   classifyConflict,
   isLocalDatabaseUrl,
+  missingMigrationEntries,
   parseStep,
   renderReport,
   resolveConflict,
+  resolveMigrationLines,
   sha256,
   type StepFiles,
 } from "../../scripts/ops/cadena/verificar-cadena.mjs";
@@ -193,6 +195,97 @@ describe("conflictos del simulacro de fusión", () => {
     expect(resolveConflict("union", 47)).toBe("union");
     expect(resolveConflict("version-de-46", 46)).toBe("theirs");
     expect(resolveConflict("version-de-46", 45)).toBe("ours");
+    expect(resolveConflict("lineas-de-migracion", 47)).toBe("lineas");
+  });
+});
+
+describe("líneas de migración en el simulacro (MM-013 A.4)", () => {
+  const newer = (ts: string, prev: string) =>
+    `  "${ts}|scripts/ops/reversa/${ts}_x${ts.slice(-3)}.reversa.sql|${prev}"`;
+  const base = ["NEWER=(", newer("20261215000100", "20261214000100"), ")", "fin"].join("\n");
+  const ours = [
+    "NEWER=(",
+    newer("20261216000100", "20261215000100"),
+    newer("20261215000100", "20261214000100"),
+    ")",
+    "fin",
+  ].join("\n");
+  const theirs = [
+    "NEWER=(",
+    newer("20261216000200", "20261216000100"),
+    newer("20261215000100", "20261214000100"),
+    ")",
+    "fin",
+  ].join("\n");
+  const marcas = [
+    "NEWER=(",
+    "<<<<<<< ours",
+    newer("20261216000100", "20261215000100"),
+    "||||||| base",
+    "=======",
+    newer("20261216000200", "20261216000100"),
+    ">>>>>>> theirs",
+    newer("20261215000100", "20261214000100"),
+    ")",
+    "fin",
+  ].join("\n");
+
+  it("un conflicto en comprobar-0400.sh conserva las líneas de los dos lados, en orden", () => {
+    const r = resolveMigrationLines(marcas);
+    expect(r.hunks).toBe(1);
+    expect(r.unterminated).toBe(false);
+    expect(r.text.split("\n")).toEqual([
+      "NEWER=(",
+      newer("20261216000200", "20261216000100"),
+      newer("20261216000100", "20261215000100"),
+      newer("20261215000100", "20261214000100"),
+      ")",
+      "fin",
+    ]);
+    expect(missingMigrationEntries(ours, theirs, r.text)).toEqual([]);
+    expect(base).toContain("NEWER");
+  });
+
+  it("tomar el archivo entero de un lado («theirs») pierde una línea y queda en rojo", () => {
+    expect(missingMigrationEntries(ours, theirs, theirs)).toEqual([
+      newer("20261216000100", "20261215000100").trim(),
+    ]);
+  });
+
+  it("la versión final y los tipos de job salen del PR que entra, sin duplicar", () => {
+    const merged = [
+      "MIGS=(",
+      '  "20261215000100_a.sql 11"',
+      "<<<<<<< ours",
+      '  "20261216000100_b.sql 22"',
+      "=======",
+      '  "20261216000200_c.sql 33"',
+      ">>>>>>> theirs",
+      ")",
+      "<<<<<<< ours",
+      'check "versión final" "select 1" "20261216000100"',
+      "  'a.uno', 'b.dos'",
+      "=======",
+      'check "versión final" "select 1" "20261216000200"',
+      "  'a.uno', 'b.dos', 'c.tres'",
+      ">>>>>>> theirs",
+    ].join("\n");
+    const r = resolveMigrationLines(merged);
+    expect(r.hunks).toBe(2);
+    expect(r.text).toContain('"20261216000100_b.sql 22"');
+    expect(r.text).toContain('"20261216000200_c.sql 33"');
+    expect(r.text.match(/versión final/g)).toHaveLength(1);
+    expect(r.text).toContain('"20261216000200"\n');
+    expect(r.text.indexOf("_a.sql")).toBeLessThan(r.text.indexOf("_b.sql"));
+    expect(r.text.indexOf("_b.sql")).toBeLessThan(r.text.indexOf("_c.sql"));
+    // Un tipo de job de un lado que falte en el resultado también queda en rojo.
+    expect(missingMigrationEntries("'a.uno', 'z.solo'", "'a.uno'", "'a.uno'")).toEqual([
+      "'z.solo'",
+    ]);
+  });
+
+  it("marcas sin cerrar se informan", () => {
+    expect(resolveMigrationLines("<<<<<<< ours\nx\n=======\ny").unterminated).toBe(true);
   });
 });
 
@@ -209,6 +302,15 @@ describe("solo base local", () => {
     "postgres://user@host/postgres",
     "postgres://127.0.0.1.nip.io/postgres",
     "postgres://10.0.0.5/postgres",
+    // MM-013 A.2: libpq toma host, hostaddr y service de la consulta.
+    "postgresql://postgres:x@localhost:5432/postgres?host=example.invalid",
+    "postgresql://postgres:x@localhost:5432/postgres?hostaddr=10.0.0.5",
+    "postgresql://postgres:x@localhost:5432/postgres?service=x",
+    "postgresql:///postgres?host=example.invalid",
+    "postgresql://postgres@localhost/postgres?sslmode=disable",
+    "postgresql://postgres@localhost/postgres#frag",
+    "postgresql://postgres@localhost/postgres?",
+    "postgresql:///postgres",
     "https://localhost/",
     "localhost",
     "",

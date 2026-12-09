@@ -8,13 +8,16 @@
 //   node verificar-cadena.mjs estatico <dir-ant|-> <dir> <ancestro:si|no|na>
 //                                                  → JSON con las comprobaciones
 //   node verificar-cadena.mjs conflictos <json> [pr] → JSON con clase y resolución
+//   node verificar-cadena.mjs lineas <marcas> <ours> <theirs> <salida>
+//                                                  → resuelve un archivo de líneas de
+//                                                    migración y lista lo que falte
 //   node verificar-cadena.mjs informe <json>       → Markdown del informe
 //
 // Solo lee archivos de los directorios temporales que le pasa el script. Nunca
 // imprime variables de entorno ni la cadena de conexión.
 // =============================================================================
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -22,16 +25,24 @@ const TS = /^(\d{14})_[A-Za-z0-9_]+\.sql$/;
 
 export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
-/** Hosts aceptados: solo la máquina local. `localhost.evil.com` y `user@host` no. */
+/**
+ * Hosts aceptados: solo la máquina local. `localhost.evil.com` y `user@host` no.
+ * Se rechaza cualquier parámetro de consulta o fragmento: libpq acepta `?host=`,
+ * `?hostaddr=` y `?service=`, que mandarían la conexión a otro servidor aunque
+ * el host de la URL sea `localhost` (MM-013 A.2).
+ */
 export function isLocalDatabaseUrl(raw) {
+  const text = String(raw ?? "");
   let url;
   try {
-    url = new URL(String(raw ?? ""));
+    url = new URL(text);
   } catch {
     return false;
   }
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return false;
+  if (url.search !== "" || url.hash !== "" || /[?#]/.test(text)) return false;
   const host = url.hostname.toLowerCase();
+  if (host === "") return false;
   return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
 }
 
@@ -226,9 +237,94 @@ export function classifyConflict(path, hunks = "") {
  */
 export function resolveConflict(clase, pr) {
   if (clase === "union") return "union";
+  if (clase === "lineas-de-migracion") return "lineas";
   if (clase === "version-de-46")
     return pr !== null && pr !== undefined && pr < 46 ? "ours" : "theirs";
   return "theirs";
+}
+
+/** Una línea de migración: su archivo (ensayo, ventana) o su entrada en NEWER. */
+export const MIGRATION_LINE = /\d{14}_[A-Za-z0-9_]+\.sql|"\d{14}\|scripts\/ops\/reversa\//;
+const JOB_TYPE = /'[a-z_]+\.[a-z_.]+'/g;
+const lineTs = (l) => /(\d{14})/.exec(l)?.[1] ?? "";
+
+/**
+ * Resuelve las marcas de conflicto de un archivo de «líneas de migración»
+ * (salida de `git merge-file -p`): unión de las líneas de migración de los dos
+ * lados, sin duplicados y en el orden del archivo (ascendente en el ensayo,
+ * descendente en NEWER), y el resto de líneas (versión final, listas de tipos
+ * de job) del lado que entra, que es el PR más nuevo. Una unión ciega
+ * (`--union`) dejaría dos «versión final» y dos versiones en la ventana.
+ */
+export function resolveMigrationLines(merged) {
+  // Orden del archivo (ascendente o descendente) según la versión que entra
+  // completa: contexto más el lado «theirs» de cada conflicto.
+  const theirsView = [];
+  {
+    let st = null;
+    for (const line of merged.split("\n")) {
+      if (st === null && /^<{7}/.test(line)) st = "ours";
+      else if (st === "ours" && /^\|{7}/.test(line)) st = "base";
+      else if ((st === "ours" || st === "base") && /^={7}$/.test(line)) st = "theirs";
+      else if (st === "theirs" && /^>{7}/.test(line)) st = null;
+      else if (st === null || st === "theirs") {
+        if (MIGRATION_LINE.test(line)) theirsView.push(line);
+      }
+    }
+  }
+  const desc = theirsView.length > 1 && lineTs(theirsView[0]) > lineTs(theirsView.at(-1));
+  const out = [];
+  let state = null;
+  let ours = [];
+  let theirs = [];
+  let hunks = 0;
+  for (const line of merged.split("\n")) {
+    if (state === null && /^<{7}/.test(line)) {
+      state = "ours";
+      ours = [];
+      theirs = [];
+    } else if (state === "ours" && /^\|{7}/.test(line)) state = "base";
+    else if ((state === "ours" || state === "base") && /^={7}$/.test(line)) state = "theirs";
+    else if (state === "theirs" && /^>{7}/.test(line)) {
+      out.push(...mergeHunk(ours, theirs, desc));
+      hunks += 1;
+      state = null;
+    } else if (state === "ours") ours.push(line);
+    else if (state === "theirs") theirs.push(line);
+    else if (state === null) out.push(line);
+  }
+  return { text: out.join("\n"), hunks, unterminated: state !== null };
+}
+
+function mergeHunk(ours, theirs, desc) {
+  const isMig = (l) => MIGRATION_LINE.test(l);
+  const tMig = theirs.filter(isMig);
+  const seen = new Set(tMig.map((l) => l.trim()));
+  const extra = ours.filter((l) => isMig(l) && !seen.has(l.trim()));
+  if (extra.length === 0) return theirs;
+  const migs = [...tMig, ...extra].sort((a, b) =>
+    desc ? lineTs(b).localeCompare(lineTs(a)) : lineTs(a).localeCompare(lineTs(b)),
+  );
+  const first = theirs.findIndex(isMig);
+  if (first === -1) return [...theirs, ...migs];
+  return [...theirs.slice(0, first), ...migs, ...theirs.slice(first).filter((l) => !isMig(l))];
+}
+
+/**
+ * Lo que debe sobrevivir a la fusión de un archivo de líneas de migración:
+ * cada línea de migración y cada tipo de job de cualquiera de los dos lados.
+ * Devuelve las entradas que faltan en el resultado.
+ */
+export function missingMigrationEntries(oursText, theirsText, resultText) {
+  const entries = new Set();
+  for (const text of [oursText, theirsText]) {
+    for (const line of text.split("\n")) if (MIGRATION_LINE.test(line)) entries.add(line.trim());
+    for (const m of text.matchAll(JOB_TYPE)) entries.add(m[0]);
+  }
+  const resultLines = new Set(resultText.split("\n").map((l) => l.trim()));
+  return [...entries].filter((e) =>
+    e.startsWith("'") ? !resultText.includes(e) : !resultLines.has(e),
+  );
 }
 
 export function checkConflicts(conflicts, pr = null) {
@@ -268,6 +364,7 @@ export function renderReport(steps) {
       ...(s.db ? [s.db] : []),
       ...(s.fusion ? [s.fusion.check] : []),
       ...(s.fusionado ? [s.fusionado] : []),
+      ...(s.lineas ? [s.lineas] : []),
     ];
     const ok = checks.every((c) => c.ok);
     allOk &&= ok;
@@ -333,12 +430,25 @@ function main(argv) {
     console.log(JSON.stringify(checkConflicts(JSON.parse(readFileSync(args[0], "utf8")), pr)));
     return 0;
   }
+  if (cmd === "lineas") {
+    // lineas <fusion-con-marcas> <ours> <theirs> <salida>
+    const [mergedPath, oursPath, theirsPath, outPath] = args;
+    const res = resolveMigrationLines(readFileSync(mergedPath, "utf8"));
+    writeFileSync(outPath, res.text);
+    const faltan = missingMigrationEntries(
+      readFileSync(oursPath, "utf8"),
+      readFileSync(theirsPath, "utf8"),
+      res.text,
+    );
+    console.log(JSON.stringify({ ok: !res.unterminated && faltan.length === 0, faltan }));
+    return 0;
+  }
   if (cmd === "informe") {
     const { markdown, ok } = renderReport(JSON.parse(readFileSync(args[0], "utf8")));
     console.log(markdown);
     return ok ? 0 : 1;
   }
-  console.error("uso: verificar-cadena.mjs url-local|estatico|conflictos|informe …");
+  console.error("uso: verificar-cadena.mjs url-local|estatico|conflictos|lineas|informe …");
   return 2;
 }
 

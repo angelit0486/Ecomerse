@@ -9,6 +9,7 @@ import {
   MAX_RETENTION_BATCHES,
   MAX_PLAN_RECONCILE_BATCHES,
   MAX_WEBHOOK_PURGE_BATCHES,
+  MAX_WEBHOOK_RESUME_BATCHES,
   type RetentionResult,
 } from "./retention";
 
@@ -41,6 +42,8 @@ function fakeDb(
     planBatches?: number[];
     hookBatches?: number[];
     hooksFail?: boolean;
+    resumeBatches?: number[];
+    resumeFails?: boolean;
     retentionFails?: boolean;
     beatsFail?: boolean;
   } = {},
@@ -49,12 +52,21 @@ function fakeDb(
   const hooks: string[] = [];
   const plans: string[] = [];
   const beats: string[] = [];
+  const resumes: string[] = [];
   const db = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join("?");
     // MM-012: latidos de cada tarea (nunca cuentan como consultas de la limpieza).
     if (sql.includes("ops_heartbeat")) {
       beats.push(`${String(values[0])}:${String(values[1])}`);
       return opts.beatsFail ? Promise.reject(new Error("latido caído")) : Promise.resolve([]);
+    }
+    // MM-013 A.1: reencolado de entregas detenidas, aislado.
+    if (sql.includes("webhook_deliveries_resume")) {
+      resumes.push(sql);
+      if (opts.resumeFails)
+        return Promise.reject(Object.assign(new Error("secreto"), { code: "42501" }));
+      const n = opts.resumeBatches ? (opts.resumeBatches[resumes.length - 1] ?? 0) : 0;
+      return Promise.resolve([{ n }]);
     }
     // MM-010: el ajuste de funciones por plan, una vez por corrida y aislado.
     if (sql.includes("reconcile_plan_features")) {
@@ -78,7 +90,7 @@ function fakeDb(
     const r = batches[queries.length - 1] ?? result();
     return Promise.resolve([{ r }]);
   }) as unknown as Sql;
-  return { db, queries, hooks, plans, beats };
+  return { db, queries, hooks, plans, beats, resumes };
 }
 
 async function run(db: Sql, deadline = Date.now() + 60_000) {
@@ -230,6 +242,7 @@ describe("data.retention: tareas independientes (MM-012 A.3)", () => {
       "data.retention",
       "webhooks.purge",
       "plan_features.reconcile",
+      "webhooks.resume",
     ]);
     for (const c of counters)
       expect(Object.keys(c)).toEqual(
@@ -243,5 +256,55 @@ describe("data.retention: tareas independientes (MM-012 A.3)", () => {
     expect(queries).toHaveLength(1);
     expect(log).toContain("Retención de datos aplicada");
     expect(log).toContain('"jobs":2');
+  });
+});
+
+describe("data.retention: plazos y entregas detenidas (MM-013 A.1 y A.3)", () => {
+  it("reencola las entregas detenidas por lotes hasta vaciarse, con tope de 20", async () => {
+    const a = fakeDb([result()], { resumeBatches: [500, 500, 3] });
+    expect(await run(a.db)).toContain('"webhook_deliveries_resumed":1003');
+    expect(a.resumes).toHaveLength(3);
+    expect(a.resumes[0]).toContain("system.webhook_deliveries_resume(");
+    const b = fakeDb([result()], { resumeBatches: Array(30).fill(500) });
+    await run(b.db);
+    expect(b.resumes).toHaveLength(MAX_WEBHOOK_RESUME_BATCHES);
+  });
+
+  it("si el reencolado falla, lo demás sigue y solo queda el código", async () => {
+    const { db, hooks, plans, beats } = fakeDb([result()], { resumeFails: true });
+    const log = await run(db);
+    expect(hooks).toHaveLength(1);
+    expect(plans).toHaveLength(1);
+    expect(log).toContain('"error_code":"42501"');
+    expect(log).toContain("Retención de datos aplicada");
+    expect(log).not.toContain("secreto");
+    // Sin latido propio: la lista de tareas de ops_heartbeats es fija (MM-012).
+    expect(beats.some((b) => b.startsWith("webhooks.resume"))).toBe(false);
+  });
+
+  it("sin tiempo, cada bucle corre un solo lote y se detiene", async () => {
+    const { db, hooks, plans, resumes } = fakeDb([result({ more: true })], {
+      hookBatches: Array(30).fill(1_000),
+      planBatches: Array(30).fill(500),
+      resumeBatches: Array(30).fill(500),
+    });
+    const log = await run(db, Date.now() - 1);
+    expect(hooks).toHaveLength(1);
+    expect(plans).toHaveLength(1);
+    expect(resumes).toHaveLength(1);
+    const skipped = log
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l.msg === "maintenance.task.completed" && l.skipped === 1)
+      .map((l) => l.task);
+    expect(skipped).toEqual(
+      expect.arrayContaining(["webhooks.purge", "plan_features.reconcile", "webhooks.resume"]),
+    );
+  });
+
+  it("si la limpieza principal falla, el reencolado corre igual", async () => {
+    const { db, resumes } = fakeDb([], { retentionFails: true, resumeBatches: [2] });
+    await expect(run(db)).rejects.toMatchObject({ code: "53300" });
+    expect(resumes).toHaveLength(1);
   });
 });
