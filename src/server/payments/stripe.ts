@@ -96,7 +96,7 @@ export function stripeAccountId(account: PaymentAccountCredentials): string {
   return id;
 }
 
-interface StripeSession {
+export interface StripeSession {
   id: string;
   url: string | null;
   status: "open" | "complete" | "expired";
@@ -106,7 +106,20 @@ interface StripeSession {
   client_reference_id: string | null;
   payment_method_types?: string[];
   payment_intent:
-    string | { id: string; status: string; last_payment_error?: { code?: string } | null } | null;
+    | string
+    | {
+        id: string;
+        status: string;
+        last_payment_error?: { code?: string } | null;
+        /** Con `expand` (MM-008): el cargo y su movimiento de saldo, con la comisión. */
+        latest_charge?:
+          | string
+          | {
+              balance_transaction?: string | { fee?: number; currency?: string } | null;
+            }
+          | null;
+      }
+    | null;
 }
 
 export class StripeApi {
@@ -200,9 +213,27 @@ export class StripeApi {
     if (!/^cs_[A-Za-z0-9_]{8,255}$/.test(sessionId)) throw new AppError("validation_failed");
     return this.request("GET", `/v1/checkout/sessions/${sessionId}`, {
       account,
-      params: { expand: ["payment_intent"] },
+      // MM-008: la comisión real vive en el movimiento de saldo del cargo.
+      params: { expand: ["payment_intent.latest_charge.balance_transaction"] },
     });
   }
+}
+
+/**
+ * Comisión real de Stripe (MM-008): `fee` del movimiento de saldo del cargo, en
+ * la unidad menor. Si la cuenta no lo devuelve (sin expandir, sin cargo), `null`.
+ */
+export function stripeProcessorFee(
+  session: StripeSession,
+): { amount: number; currency: string } | null {
+  const pi = typeof session.payment_intent === "object" ? session.payment_intent : null;
+  const charge = pi && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+  const bt =
+    charge && typeof charge.balance_transaction === "object" ? charge.balance_transaction : null;
+  if (!bt || !Number.isSafeInteger(bt.fee) || (bt.fee as number) < 0) return null;
+  const currency = String(bt.currency ?? "").toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) return null;
+  return { amount: bt.fee as number, currency };
 }
 
 /** Sesión de Stripe → pago normalizado (§18.2). */
@@ -225,6 +256,7 @@ export function normalizeSession(session: StripeSession): NormalizedPayment {
     externalReference: session.client_reference_id ?? "",
     ...(session.payment_method_types?.[0] ? { method: session.payment_method_types[0] } : {}),
     ...(pi?.last_payment_error?.code ? { failureCode: pi.last_payment_error.code } : {}),
+    processorFee: stripeProcessorFee(session),
   };
 }
 

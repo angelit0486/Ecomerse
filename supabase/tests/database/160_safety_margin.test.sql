@@ -119,6 +119,8 @@ select is((select status from public.products where id = tests.sm_product(tests.
 -- ------------------------------------------------ 4. Rangos
 select tests.login('owner');
 select public.store_set_feature(tests.fx('store_a'), 'safety_margin', true);
+-- El margen vive en el panel de Rentabilidad: exige ese interruptor (MM-008).
+select public.store_set_feature(tests.fx('store_a'), 'profit_report', true);
 select is(pg_temp.err(format('select public.safety_margin_set(%L, 9001, false)', tests.fx('store_a'))),
           'validation_failed/min_margin_bps', 'el margen mínimo no pasa de 90 %');
 select is(pg_temp.err(format('select public.safety_margin_set(%L, -1, false)', tests.fx('store_a'))),
@@ -231,7 +233,7 @@ select is((select account ->> 'store_id' from system.payments_to_reconcile(100) 
 select is((select account ->> 'store_id' from system.payments_to_reconcile(100) where payment_id = tests.fx('pay_b')),
           tests.fx('store_b')::text, 'y la de cada pago (no se mezclan)');
 
-select is(public.app_schema_version(), '20261211000200', 'versión de la base');
+select is(public.app_schema_version(), '20261212000200', 'versión de la base');
 
 select * from finish();
 rollback;

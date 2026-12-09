@@ -77,6 +77,12 @@ export const STORE_FEATURES: Record<string, StoreFeatureCopy> = {
       "Cada día revisa el margen de tus productos con su costo. Si alguno queda por debajo del mínimo que elijas, te avisa; si lo pides, también lo pausa para no vender con pérdida. Tú decides cuándo reactivarlo. Necesita «Rentabilidad» encendida.",
     where: "Este panel, en «Vender» → Rentabilidad",
   },
+  real_payment_fees: {
+    title: "Comisión real del procesador",
+    description:
+      "La utilidad neta usa la comisión que Mercado Pago o Stripe dicen haber cobrado en cada pago, en vez de la estimada. Solo cubre los pagos que lleguen desde que la enciendes; los anteriores siguen con la estimada. Necesita «Rentabilidad» encendida.",
+    where: "Este panel, en «Vender» → Rentabilidad",
+  },
   public_api: {
     title: "API e integraciones",
     description:

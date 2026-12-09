@@ -8,7 +8,7 @@ Por pedido pagado en el periodo, sin los cancelados, en centavos enteros:
 
 ```
 utilidad neta = utilidad de producto
-              − comisión del medio de pago (estimada)
+              − comisión del medio de pago (real o estimada)
               − costo real del envío (capturado)
               + envío cobrado al cliente, sin impuesto
 ```
@@ -17,10 +17,25 @@ utilidad neta = utilidad de producto
 - **Comisión (estimada):** la tienda indica en _Rentabilidad → Comisión de tu medio de pago_ lo que le cobra su pasarela, como porcentaje más un monto fijo por pago (por ejemplo, 3.6 % + $4.00).
   - Se aplica a cada pago exitoso del pedido, con redondeo bancario.
   - Los pagos manuales (efectivo o transferencia) no llevan comisión.
-  - **Es una estimación:** PRUVA no lee la comisión real de la pasarela. Si cambia tu tarifa, actualízala aquí.
+  - **Es una estimación** salvo cuando la pasarela informa la comisión real (abajo). Si cambia tu tarifa, actualízala aquí.
   - Un reembolso no devuelve la comisión, igual que en las pasarelas.
 - **Costo real del envío:** lo captura la tienda a mano en el detalle de cada pedido (_Pedidos → pedido → Costo real del envío_). Un pedido que no requiere envío (recoger en tienda, digital) cuenta como $0.
 - **Envío cobrado sin impuesto:** si los precios de la tienda incluyen impuesto, el envío cobrado trae su impuesto dentro y se descuenta. El impuesto nunca es ganancia.
+
+## Comisión real del procesador (MM-008)
+
+Con el interruptor **«Comisión real del procesador»** (`real_payment_fees`, apagado por defecto; necesita Rentabilidad), PRUVA guarda la comisión que la pasarela dice haber cobrado en cada pago aprobado y la usa en lugar de la estimada.
+
+- **Mercado Pago:** la suma de los renglones de `fee_details` que paga quien cobra (`fee_payer = collector`). Lo que paga el comprador (por ejemplo, meses sin intereses a su cargo) no cuenta.
+- **Stripe:** el `fee` del movimiento de saldo del cargo (`balance_transaction`). En cargos directos de Stripe Connect incluye la comisión de Stripe y la de la plataforma, si la hay.
+- **Real o estimada, pago por pago:** si un pago tiene comisión real, se usa esa; si no, la estimada de arriba. La tarjeta «Comisiones» dice «N de M pagos con comisión real; el resto, estimada».
+- **Solo pagos nuevos:** cubre los pagos que lleguen (por aviso de la pasarela o por reconciliación) desde que se enciende. No se traen comisiones de pagos anteriores.
+- **Nunca se inventa:** si la pasarela no informa la comisión, si el monto no se puede leer con certeza, o si no cuadra con el pago (otra tienda, otro proveedor, otra moneda, pago no aprobado, comisión mayor que el pago), no se guarda y ese pago sigue con la estimada.
+- **Un fallo al guardarla no afecta el cobro:** el pago se aplica igual y solo queda un aviso en el registro (con ids, sin importes).
+- Un reembolso no devuelve la comisión real, igual que la estimada.
+- Al apagar el interruptor, el reporte vuelve a ser exactamente el de antes (todo estimado), aunque haya comisiones reales guardadas.
+
+**El costo del envío sigue siendo manual:** todavía no se lee de ninguna paquetería.
 
 ## Nunca se inventan datos
 
@@ -34,4 +49,4 @@ utilidad neta = utilidad de producto
 - **Cambiar la comisión o capturar el costo de envío:** además, permiso de ajustes de la tienda (`store.update`).
 - Ninguna tienda ve ni cambia los datos de otra (RLS forzado; pruebas en `supabase/tests/database/159_profit_net.test.sql`).
 
-Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`.
+Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` y `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`).

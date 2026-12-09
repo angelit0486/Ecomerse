@@ -90,6 +90,7 @@ function deliver(
     eventId?: string;
     queryId?: string;
     requireLivemode?: boolean;
+    db?: typeof worker;
   } = {},
 ) {
   const ts = String(opts.at ?? Math.floor(Date.now() / 1000));
@@ -106,7 +107,7 @@ function deliver(
     data: { id: dataId },
   });
   return handleMercadoPagoWebhook({
-    db: worker,
+    db: opts.db ?? worker,
     provider,
     url: new URL(
       `https://app.test/api/webhooks/payments/mercadopago?data.id=${opts.queryId ?? dataId}&type=payment`,
@@ -162,6 +163,110 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all([admin.end(), worker.end()]);
+});
+
+/** MM-008: la dueña (para leer el reporte de rentabilidad) y los interruptores de la tienda. */
+async function feesOwner(email: string): Promise<string> {
+  await admin`insert into public.plan_entitlements (plan_id, key, value_int)
+              select sub.plan_id, 'max_staff', 10 from public.subscriptions sub
+                join public.stores st on st.organization_id = sub.organization_id
+               where st.id = ${storeId}
+              on conflict (plan_id, key) do nothing`;
+  const [u] = await admin<{ id: string }[]>`
+    insert into auth.users (id, email) values (gen_random_uuid(), ${email}) returning id`;
+  await admin`insert into public.organization_members (organization_id, user_id, role)
+              select organization_id, ${u!.id}, 'org_owner' from public.stores where id = ${storeId}`;
+  return u!.id;
+}
+async function feesFlag(key: string, enabled: boolean) {
+  await admin`insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
+              values (${key}, 'store', ${storeId}, ${enabled}, 'integración MM-008')
+              on conflict (flag_key, scope, scope_id) do update set enabled = excluded.enabled`;
+}
+async function feeOf(paymentId: string): Promise<number | null> {
+  const [r] = await admin<{ fee: string }[]>`
+    select fee::text as fee from public.payment_processor_fees where payment_id = ${paymentId}`;
+  return r ? Number(r.fee) : null;
+}
+type FeeReport = {
+  payment_fees_actual: number;
+  payments_with_actual_fee: number;
+  order_rows: { order_id: string; payment_fee: number; payment_fee_actual: number | null }[];
+};
+async function feesReport(ownerId: string): Promise<FeeReport> {
+  return admin.begin(async (sql) => {
+    await sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: ownerId, role: "authenticated", aal: "aal2" })}, true),
+                     set_config('role', 'authenticated', true)`;
+    const [r] = await sql<
+      { v: FeeReport }[]
+    >`select public.profit_report(${storeId}, null, null) as v`;
+    return r!.v;
+  }) as Promise<FeeReport>;
+}
+/** Doble de la base que falla SOLO al registrar la comisión (el resto, real). */
+const failingFees = new Proxy(worker, {
+  apply(target, thisArg, args: unknown[]) {
+    const strings = args[0] as readonly string[] | undefined;
+    if (Array.isArray(strings) && strings.join("").includes("record_payment_fee")) {
+      return Promise.reject(new Error("falla simulada"));
+    }
+    return Reflect.apply(target as never, thisArg, args);
+  },
+});
+
+describe("comisión real del procesador (MM-008)", () => {
+  let ownerId: string;
+  const withFee = {
+    fee_details: [{ type: "mercadopago_fee", fee_payer: "collector", amount: 4.5 }],
+  };
+  beforeAll(async () => {
+    ownerId = await feesOwner(`fees-mp-${run}@example.test`);
+    await feesFlag("profit_report", true);
+  });
+
+  it("interruptor apagado: el pago se aplica y no se guarda comisión", async () => {
+    const o = await order();
+    expect((await deliver(charge(o.paymentId, "approved", withFee))).body.outcome).toBe("paid");
+    expect(await feeOf(o.paymentId)).toBeNull();
+  });
+
+  it("encendido: el webhook guarda lo que cobró Mercado Pago y el reporte lo usa", async () => {
+    await feesFlag("real_payment_fees", true);
+    const o = await order();
+    expect((await deliver(charge(o.paymentId, "approved", withFee))).body.outcome).toBe("paid");
+    expect(await feeOf(o.paymentId)).toBe(450);
+    const r = await feesReport(ownerId);
+    const row = r.order_rows.find((x) => x.order_id === o.orderId)!;
+    expect(row).toMatchObject({ payment_fee: 450, payment_fee_actual: 450 });
+    expect(r.payments_with_actual_fee).toBeGreaterThanOrEqual(1);
+    expect(r.payment_fees_actual).toBeGreaterThanOrEqual(450);
+  });
+
+  it("sin renglones de comisión: no se inventa nada", async () => {
+    const o = await order();
+    expect((await deliver(charge(o.paymentId, "approved"))).body.outcome).toBe("paid");
+    expect(await feeOf(o.paymentId)).toBeNull();
+  });
+
+  it("la reconciliación también la guarda", async () => {
+    const o = await order();
+    await admin.begin(async (sql) => {
+      await sql`set local session_replication_role = replica`;
+      await sql`update public.payments set created_at = now() - interval '20 minutes' where id = ${o.paymentId}`;
+    });
+    charge(o.paymentId, "approved", { fee_details: [{ fee_payer: "collector", amount: 3.2 }] });
+    await reconcileMercadoPagoPayments({ db: worker, provider, log });
+    expect((await state(o.orderId)).payment_status).toBe("paid");
+    expect(await feeOf(o.paymentId)).toBe(320);
+  });
+
+  it("si registrar la comisión falla, el pago se aplica igual", async () => {
+    const o = await order();
+    const r = await deliver(charge(o.paymentId, "approved", withFee), { db: failingFees });
+    expect(r).toMatchObject({ status: 200, body: { outcome: "paid" } });
+    expect((await state(o.orderId)).payment_status).toBe("paid");
+    expect(await feeOf(o.paymentId)).toBeNull();
+  });
 });
 
 describe("webhook de Mercado Pago (§34.4)", () => {

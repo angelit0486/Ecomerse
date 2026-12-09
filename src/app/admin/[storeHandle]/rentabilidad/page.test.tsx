@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   report: null as unknown,
   safety: null as unknown,
   safetyFlag: false,
+  realFeesFlag: false,
   permissions: new Set<string>(),
 }));
 
@@ -45,7 +46,11 @@ vi.mock("@/server/db/rpc", () => ({
 }));
 vi.mock("../_shared/panel-flags", () => ({
   panelFlagEnabled: async (_: unknown, __: string, key: string) =>
-    key === "safety_margin" ? mocks.safetyFlag : true,
+    key === "safety_margin"
+      ? mocks.safetyFlag
+      : key === "real_payment_fees"
+        ? mocks.realFeesFlag
+        : true,
 }));
 vi.mock("./actions", () => ({
   saveProfitFee: async () => ({}),
@@ -113,6 +118,7 @@ beforeEach(() => {
   mocks.report = null;
   mocks.safety = null;
   mocks.safetyFlag = false;
+  mocks.realFeesFlag = false;
 });
 afterEach(cleanup);
 
@@ -274,6 +280,47 @@ describe("Utilidad neta (MM-005)", () => {
     expect(card("Comisiones (estimadas)")!.textContent).toContain("Sin configurar");
     expect(card("Utilidad neta")!.textContent).toBe(`Utilidad neta${m(60000)}`);
     expect(screen.queryByText(/sin costo de envío/)).toBeNull();
+  });
+
+  it("comisión real (MM-008): dice cuántos pagos son reales y cuántos estimados", async () => {
+    mocks.realFeesFlag = true;
+    await renderPage({
+      ...net,
+      payment_fees: 2240,
+      payment_fees_actual: 1300,
+      payments_with_actual_fee: 2,
+      payments_with_estimated_fee: 1,
+    });
+    const c = card("Comisiones")!;
+    expect(c.textContent).toContain(m(2240));
+    expect(c.textContent).toContain("2 de 3 pagos con comisión real; el resto, estimada.");
+    expect(c.textContent).toContain(`Estimada: 3.6 % + ${m(400)} por pago.`);
+    expect(screen.queryByText("Comisiones (estimadas)")).toBeNull();
+  });
+
+  it("comisión real sin estimada configurada: el aviso de «sin configurar» sigue", async () => {
+    mocks.realFeesFlag = true;
+    await renderPage({
+      ...base,
+      payments_with_actual_fee: 1,
+      payments_with_estimated_fee: 1,
+    });
+    const c = card("Comisiones")!;
+    expect(c.textContent).toContain("1 de 2 pagos con comisión real; el resto, estimada.");
+    expect(c.textContent).toContain("Sin configurar");
+  });
+
+  it("todas reales: no hace falta hablar de la estimada", async () => {
+    mocks.realFeesFlag = true;
+    await renderPage({ ...base, payments_with_actual_fee: 2, payments_with_estimated_fee: 0 });
+    const c = card("Comisiones")!;
+    expect(c.textContent).toContain("Los 2 pagos tienen la comisión real del procesador.");
+    expect(c.textContent).not.toContain("Sin configurar");
+  });
+
+  it("sin el interruptor, la tarjeta queda como antes aunque lleguen las claves", async () => {
+    await renderPage({ ...net, payments_with_actual_fee: 2, payments_with_estimated_fee: 1 });
+    expect(card("Comisiones (estimadas)")!.textContent).not.toContain("comisión real");
   });
 
   it("el formulario de comisión solo aparece con permiso de ajustes de la tienda", async () => {

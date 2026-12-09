@@ -67,6 +67,8 @@ export interface MercadoPagoPayment {
   payment_type_id?: string | null;
   collector_id?: number | string | null;
   date_created?: string | null;
+  /** Renglones de comisión; `collector` = lo que paga quien cobra (la tienda). */
+  fee_details?: { type?: string; fee_payer?: string; amount?: number }[] | null;
 }
 
 /** Centavos → decimal con 2 cifras (la API de Mercado Pago usa montos decimales). */
@@ -102,6 +104,26 @@ export function normalizeMercadoPagoStatus(status: string): NormalizedPayment["s
   }
 }
 
+/**
+ * Comisión real de un cobro de Mercado Pago (MM-008): suma de los renglones que
+ * paga quien cobra. Sin renglones, o con un monto ilegible, `null` (no se inventa).
+ */
+export function mercadoPagoProcessorFee(
+  p: MercadoPagoPayment,
+): { amount: number; currency: string } | null {
+  if (!Array.isArray(p.fee_details)) return null;
+  const currency = String(p.currency_id ?? "").toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) return null;
+  let total = 0;
+  for (const row of p.fee_details) {
+    if (!row || row.fee_payer !== "collector") continue;
+    const cents = toCents(row.amount);
+    if (cents < 0) return null;
+    total += cents;
+  }
+  return Number.isSafeInteger(total) ? { amount: total, currency } : null;
+}
+
 export function normalizeMercadoPagoPayment(p: MercadoPagoPayment): NormalizedPayment {
   const status = normalizeMercadoPagoStatus(p.status);
   return {
@@ -119,6 +141,7 @@ export function normalizeMercadoPagoPayment(p: MercadoPagoPayment): NormalizedPa
       : p.status === "refunded"
         ? { reversal: "refund" as const }
         : {}),
+    processorFee: mercadoPagoProcessorFee(p),
   };
 }
 

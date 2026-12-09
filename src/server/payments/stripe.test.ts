@@ -6,6 +6,7 @@ import type { CreateCheckoutInput } from "./provider";
 import {
   createStripeProvider,
   encodeForm,
+  StripeApi,
   normalizeSession,
   verifyStripeSignature,
 } from "./stripe";
@@ -154,6 +155,63 @@ describe("estado normalizado de la sesión", () => {
     const n = normalizeSession({ ...base, ...session } as never);
     expect(n.status).toBe(status);
     expect(n).toMatchObject({ amount: 54900, currency: "MXN", externalReference: PAYMENT });
+  });
+});
+
+describe("comisión real de la sesión (MM-008)", () => {
+  const paid = {
+    id: "cs_test_000000001",
+    url: null,
+    status: "complete",
+    payment_status: "paid",
+    amount_total: 54900,
+    currency: "mxn",
+    client_reference_id: PAYMENT,
+  } as const;
+  it("toma `fee` del movimiento de saldo del cargo", () => {
+    const n = normalizeSession({
+      ...paid,
+      payment_intent: {
+        id: "pi_1",
+        status: "succeeded",
+        latest_charge: { balance_transaction: { fee: 1891, currency: "mxn" } },
+      },
+    });
+    expect(n.processorFee).toEqual({ amount: 1891, currency: "MXN" });
+  });
+  it.each([
+    ["sin expandir el pago", "pi_1"],
+    ["sin cargo", { id: "pi_1", status: "succeeded", latest_charge: null }],
+    ["cargo sin expandir", { id: "pi_1", status: "succeeded", latest_charge: "ch_1" }],
+    [
+      "movimiento sin expandir",
+      { id: "pi_1", status: "succeeded", latest_charge: { balance_transaction: "txn_1" } },
+    ],
+    [
+      "comisión ilegible",
+      {
+        id: "pi_1",
+        status: "succeeded",
+        latest_charge: { balance_transaction: { fee: 1.5, currency: "mxn" } },
+      },
+    ],
+    [
+      "sin moneda",
+      { id: "pi_1", status: "succeeded", latest_charge: { balance_transaction: { fee: 10 } } },
+    ],
+  ] as const)("%s → null (no se inventa)", (_label, paymentIntent) => {
+    expect(normalizeSession({ ...paid, payment_intent: paymentIntent as never }).processorFee).toBe(
+      null,
+    );
+  });
+  it("pide a Stripe el cargo y su movimiento de saldo", async () => {
+    const fetchImpl = vi.fn(async () => json({ ...paid, payment_intent: "pi_1" }));
+    const api = new StripeApi({ secretKey: "x", fetchImpl } as never);
+    await api.retrieveSession(ACCOUNT, "cs_test_000000001");
+    const [url] = fetchImpl.mock.calls[0] as unknown as [string];
+    expect(decodeURIComponent(url)).toContain(
+      "expand[0]=payment_intent.latest_charge.balance_transaction",
+    );
   });
 });
 
