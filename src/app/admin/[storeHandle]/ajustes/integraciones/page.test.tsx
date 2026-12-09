@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   sealKey: true,
   permissions: new Set<string>(["store.update"]),
   tables: {} as Record<string, unknown[]>,
+  queued: [] as string[],
+  rpcCalls: [] as { fn: string; args: unknown }[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -30,6 +32,10 @@ vi.mock("@/server/webhooks/secrets", () => ({
 }));
 vi.mock("@/server/supabase/server", () => ({
   createSupabaseServerClient: async () => ({
+    rpc: async (fn: string, args: unknown) => {
+      mocks.rpcCalls.push({ fn, args });
+      return { data: fn === "webhook_deliveries_queued" ? mocks.queued : null, error: null };
+    },
     from: (table: string) => {
       const q = {
         select: () => q,
@@ -61,6 +67,8 @@ beforeEach(() => {
   mocks.sealKey = true;
   mocks.permissions = new Set(["store.update"]);
   mocks.tables = {};
+  mocks.queued = [];
+  mocks.rpcCalls = [];
 });
 afterEach(cleanup);
 
@@ -230,5 +238,52 @@ describe("Integraciones", () => {
     };
     render(await IntegrationsPage({ params }));
     expect(screen.queryByRole("button", { name: "Rotar secreto" })).toBeNull();
+  });
+
+  it("una pendiente vencida con job esperando dice «En cola», no «Detenida» (MM-015)", async () => {
+    const row = (id: string) => ({
+      id,
+      endpoint_id: "w1",
+      event_type: "order.paid",
+      status: "pending",
+      attempts: 0,
+      next_attempt_at: "2020-01-01T00:00:00Z",
+      response_status: null,
+      last_error: null,
+      created_at: "2026-12-01T10:00:00Z",
+    });
+    mocks.tables = {
+      webhook_endpoints: [
+        {
+          id: "w1",
+          url: "https://erp.ejemplo.com/h",
+          events: ["order.paid"],
+          active: true,
+          created_at: "2026-12-01T10:00:00Z",
+        },
+      ],
+      webhook_deliveries: [row("d-cola"), row("d-detenida")],
+    };
+    mocks.queued = ["d-cola"];
+    const { container } = render(await IntegrationsPage({ params }));
+    expect(mocks.rpcCalls).toEqual([
+      {
+        fn: "webhook_deliveries_queued",
+        args: { p_store_id: "s1", p_ids: ["d-cola", "d-detenida"] },
+      },
+    ]);
+    const rows = Array.from(container.querySelectorAll("tbody tr")).filter((tr) =>
+      tr.textContent?.includes("erp.ejemplo.com"),
+    );
+    const text = rows.map((r) => r.textContent ?? "").join("|");
+    expect(text).toContain("En cola: se enviará en la próxima corrida de tareas.");
+    expect(text.match(/Detenida:/g)).toHaveLength(1);
+    // Solo la detenida ofrece reintento: la que está en cola ya se va a enviar.
+    expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(1);
+  });
+
+  it("sin pendientes vencidas no consulta la cola", async () => {
+    render(await IntegrationsPage({ params }));
+    expect(mocks.rpcCalls).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Sql } from "@/server/db/role-clients";
 import type { JobRecord } from "@/server/jobs/types";
@@ -282,16 +282,17 @@ describe("data.retention: plazos y entregas detenidas (MM-013 A.1 y A.3)", () =>
     expect(beats.some((b) => b.startsWith("webhooks.resume"))).toBe(false);
   });
 
-  it("sin tiempo, cada bucle corre un solo lote y se detiene", async () => {
-    const { db, hooks, plans, resumes } = fakeDb([result({ more: true })], {
+  it("sin tiempo, solo corre el primer lote de la corrida y las demás tareas no empiezan (MM-015)", async () => {
+    const { db, queries, hooks, plans, resumes } = fakeDb([result({ more: true })], {
       hookBatches: Array(30).fill(1_000),
       planBatches: Array(30).fill(500),
       resumeBatches: Array(30).fill(500),
     });
     const log = await run(db, Date.now() - 1);
-    expect(hooks).toHaveLength(1);
-    expect(plans).toHaveLength(1);
-    expect(resumes).toHaveLength(1);
+    expect(queries).toHaveLength(1);
+    expect(hooks).toHaveLength(0);
+    expect(plans).toHaveLength(0);
+    expect(resumes).toHaveLength(0);
     const skipped = log
       .split("\n")
       .map((l) => JSON.parse(l) as Record<string, unknown>)
@@ -306,5 +307,36 @@ describe("data.retention: plazos y entregas detenidas (MM-013 A.1 y A.3)", () =>
     const { db, resumes } = fakeDb([], { retentionFails: true, resumeBatches: [2] });
     await expect(run(db)).rejects.toMatchObject({ code: "53300" });
     expect(resumes).toHaveLength(1);
+  });
+
+  it("revisa el plazo antes de cada lote con un reloj simulado (MM-015 A.4)", async () => {
+    // El reloj avanza 10 s por cada consulta; la ejecución tiene 30 s (margen de 5 s).
+    let clock = 1_000_000;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const { db, queries, hooks, plans, resumes } = fakeDb(
+        [result({ more: true }), result({ more: true }), result({ more: true })],
+        {
+          hookBatches: Array(30).fill(1_000),
+          planBatches: Array(30).fill(500),
+          resumeBatches: Array(30).fill(500),
+        },
+      );
+      const tick = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+        if (!strings.join("?").includes("ops_heartbeat")) clock += 10_000;
+        return (db as unknown as (s: TemplateStringsArray, ...v: unknown[]) => unknown)(
+          strings,
+          ...values,
+        );
+      }) as unknown as Sql;
+      await run(tick, clock + 30_000);
+      // Se detiene en cuanto el reloj pasa de 30 s − 5 s de margen: lotes en t = 0,
+      // 10 s y 20 s; en t = 30 s ni la limpieza ni las demás tareas empiezan otro.
+      expect(queries.length + hooks.length + plans.length + resumes.length).toBe(3);
+      expect(queries).toHaveLength(3);
+      expect(hooks).toHaveLength(0);
+    } finally {
+      now.mockRestore();
+    }
   });
 });

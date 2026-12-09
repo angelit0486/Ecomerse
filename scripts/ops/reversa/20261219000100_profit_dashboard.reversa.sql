@@ -1,0 +1,79 @@
+-- =============================================================================
+-- Reversa de 20261219000100_profit_dashboard.sql (MM-015).
+-- 2026-12-19.
+--
+-- SIN PÉRDIDA DE DATOS: devuelve public.store_set_feature a su definición de
+-- 20261214000100 (sin reencolar al encender `public_api`) y borra solo lo nuevo:
+-- public.webhook_deliveries_queued, public.dashboard_profit,
+-- public.profit_products_at_risk y app.profit_range. No hay tablas nuevas.
+-- Deja public.app_schema_version() EXACTA a 20261218000200.
+--
+-- Uso (SOLO con autorización y en la ventana): psql -X -1 -v ON_ERROR_STOP=1 -f <este archivo>
+-- =============================================================================
+
+do $$
+begin
+  if coalesce(public.app_schema_version(), '') <> '20261219000100' then
+    raise exception using errcode = 'P0001', message = 'reversa_bloqueada',
+      detail = format('La base está en %s; esta reversa solo aplica a 20261219000100.',
+                      coalesce(public.app_schema_version(), 'desconocida'));
+  end if;
+end
+$$;
+
+drop function if exists public.profit_products_at_risk(uuid, date, date);
+drop function if exists public.dashboard_profit(uuid, date, date);
+drop function if exists app.profit_range(uuid, date, date);
+drop function if exists public.webhook_deliveries_queued(uuid, uuid[]);
+
+create or replace function public.store_set_feature(p_store_id uuid, p_key text, p_enabled boolean)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid  uuid := app.require_store_permission(p_store_id, 'store.update');
+  v_flag public.feature_flags;
+  v_org  uuid;
+  v_was  boolean;
+begin
+  select * into v_flag from public.feature_flags f where f.key = p_key;
+  if v_flag.key is null or not v_flag.store_toggle then
+    raise exception using errcode = 'P0001', message = 'not_found', detail = 'feature';
+  end if;
+  if p_enabled is null then
+    raise exception using errcode = 'P0001', message = 'validation_failed', detail = 'enabled';
+  end if;
+  if v_flag.kill_switch then
+    raise exception using errcode = 'P0001', message = 'conflict', detail = 'kill_switch';
+  end if;
+  if app.platform_store_override(p_key, p_store_id) then
+    raise exception using errcode = 'P0001', message = 'conflict', detail = 'platform_override';
+  end if;
+  select s.organization_id into v_org from public.stores s where s.id = p_store_id;
+  if p_enabled and not app.feature_plan_allows(p_key, v_org) then
+    raise exception using errcode = 'P0001', message = 'conflict', detail = 'plan_required';
+  end if;
+  v_was := app.flag_enabled(p_key, p_store_id);
+
+  insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason, created_by)
+  values (p_key, 'store', p_store_id, p_enabled, app.store_toggle_reason(), v_uid)
+  on conflict (flag_key, scope, scope_id) do update
+    set enabled = excluded.enabled, expires_at = null, reason = excluded.reason, created_by = excluded.created_by;
+
+  perform audit.record('store.feature_changed', 'feature_flag_override', null, v_org, p_store_id,
+                       jsonb_build_object('key', p_key, 'enabled', v_was),
+                       jsonb_build_object('key', p_key, 'enabled', p_enabled));
+  return app.flag_enabled(p_key, p_store_id);
+end
+$$;
+
+create or replace function public.app_schema_version()
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select '20261218000200'::text
+$$;

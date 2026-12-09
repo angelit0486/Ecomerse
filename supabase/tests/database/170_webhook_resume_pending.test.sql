@@ -85,7 +85,7 @@ select app.enqueue_job('webhook.deliver', jsonb_build_object('delivery_id', test
 select is(system.webhook_deliveries_resume(), 0, 'una entrega con job en cola no se reencola');
 select is(tests.wr_jobs(tests.fx('d3')), 1::bigint, 'sigue con su único job');
 
--- Interruptor apagado: no se reencola; al encenderlo, el ajuste diario sí -------
+-- Interruptor apagado: no se reencola; al encenderlo, sí (MM-015: al encender) ---
 select tests.login('owner');
 select public.store_set_feature(tests.fx('store_a'), 'public_api', false);
 select tests.logout();
@@ -95,7 +95,8 @@ select is(system.webhook_deliveries_resume(), 0, 'interruptor apagado: no se ree
 select tests.login('owner');
 select public.store_set_feature(tests.fx('store_a'), 'public_api', true);
 select tests.logout();
-select is(system.webhook_deliveries_resume(), 1, 'con el interruptor encendido, el ajuste diario la reencola');
+-- MM-015 A.2: encender `public_api` ya la reencoló; el ajuste diario no la duplica.
+select is(system.webhook_deliveries_resume(), 0, 'al encender, store_set_feature ya la reencoló; el ajuste diario no duplica');
 select is(tests.wr_jobs(tests.fx('d4')), 1::bigint, 'una vez');
 
 -- Tope de 500 por llamada -----------------------------------------------------

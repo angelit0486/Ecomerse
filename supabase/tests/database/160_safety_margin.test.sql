@@ -233,7 +233,7 @@ select is((select account ->> 'store_id' from system.payments_to_reconcile(100) 
 select is((select account ->> 'store_id' from system.payments_to_reconcile(100) where payment_id = tests.fx('pay_b')),
           tests.fx('store_b')::text, 'y la de cada pago (no se mezclan)');
 
-select is(public.app_schema_version(), '20261218000200', 'versión de la base');
+select is(public.app_schema_version(), '20261219000100', 'versión de la base');
 
 select * from finish();
 rollback;

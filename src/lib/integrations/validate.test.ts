@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { stuckPending, validateEndpointForm, validateKeyForm } from "./validate";
+import { deliveryHold, stuckPending, validateEndpointForm, validateKeyForm } from "./validate";
 
 describe("llave", () => {
   it("nombre y alcances válidos, sin repetidos", () => {
@@ -55,5 +55,18 @@ describe("stuckPending (MM-009)", () => {
     expect(stuckPending("pending", "2026-12-09T11:50:00Z", now)).toBe(false);
     expect(stuckPending("failed", "2026-12-09T10:00:00Z", now)).toBe(false);
     expect(stuckPending("pending", null, now)).toBe(false);
+  });
+});
+
+describe("deliveryHold (MM-015)", () => {
+  const now = Date.parse("2026-12-19T12:00:00Z");
+  it("vencida sin job: detenida; con job: en cola", () => {
+    expect(deliveryHold("pending", "2026-12-19T11:00:00Z", false, now)).toBe("stalled");
+    expect(deliveryHold("pending", "2026-12-19T11:00:00Z", true, now)).toBe("queued");
+  });
+  it("no vencida, o no pendiente: nada", () => {
+    expect(deliveryHold("pending", "2026-12-19T11:50:00Z", false, now)).toBeNull();
+    expect(deliveryHold("failed", "2026-12-19T11:00:00Z", false, now)).toBeNull();
+    expect(deliveryHold("pending", null, true, now)).toBeNull();
   });
 });
