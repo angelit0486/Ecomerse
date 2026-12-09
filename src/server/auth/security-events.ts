@@ -4,6 +4,7 @@ import { workerDb } from "@/server/db/role-clients";
 import { createLogger } from "@/server/observability/logger";
 
 import { getRequestMeta } from "./request-meta";
+import { errorFields } from "@/server/observability/errors";
 
 /**
  * Eventos de seguridad (GATE0 §29.2): login de staff, MFA, fallos. Se escriben
@@ -48,6 +49,10 @@ export async function recordSecurityEvent(
         ${type}, ${SEVERITY[type]}, ${input.userId ?? null}::uuid, null::uuid,
         ${meta.ip}::inet, ${meta.userAgent}, ${meta.requestId}, ${sql.json(input.metadata ?? {})})`;
   } catch (error) {
-    log.error("security_event.record_failed", { type, request_id: meta.requestId, err: error });
+    log.error("security_event.record_failed", {
+      type,
+      request_id: meta.requestId,
+      ...errorFields(error),
+    });
   }
 }

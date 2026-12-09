@@ -322,6 +322,7 @@ export default async function StoreHomePage({ params, searchParams }: Props) {
             await callRpc<unknown>(db, "store_alerts", { p_store_id: storeId }),
           ),
           base,
+          ctx.store.currency,
         ),
       );
     }

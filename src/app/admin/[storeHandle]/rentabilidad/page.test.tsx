@@ -8,6 +8,9 @@ import type { ProfitReportInput as ProfitReport } from "@/lib/profit/report";
 
 const mocks = vi.hoisted(() => ({
   report: null as unknown,
+  // MM-014 B1: el reporte del periodo anterior (por defecto la lectura falla).
+  previous: undefined as unknown,
+  previousCalls: [] as unknown[],
   safety: null as unknown,
   safetyFlag: false,
   realFeesFlag: false,
@@ -39,7 +42,16 @@ vi.mock("@/server/auth/store-context-page", () => ({
 }));
 vi.mock("@/server/supabase/server", () => ({ createSupabaseServerClient: async () => ({}) }));
 vi.mock("@/server/db/rpc", () => ({
-  callRpc: async (_: unknown, fn: string) => {
+  callRpc: async (
+    _: unknown,
+    fn: string,
+    args: { p_from?: string | null; p_to?: string | null },
+  ) => {
+    if (fn === "profit_report" && args?.p_from) {
+      mocks.previousCalls.push(args);
+      if (mocks.previous === undefined) throw new Error("sin periodo anterior en la prueba");
+      return mocks.previous;
+    }
     if (fn !== "safety_margin_report") return mocks.report;
     if (mocks.safety instanceof Error) throw mocks.safety;
     return mocks.safety;
@@ -119,6 +131,8 @@ function orderRow(number: string): HTMLElement {
 
 beforeEach(() => {
   mocks.report = null;
+  mocks.previous = undefined;
+  mocks.previousCalls = [];
   mocks.safety = null;
   mocks.safetyFlag = false;
   mocks.realFeesFlag = false;
@@ -497,5 +511,54 @@ describe("Descarga CSV (MM-013)", () => {
   it("explica cuando el periodo tiene demasiados pedidos", async () => {
     await renderPage(base, EDITOR, "muchas");
     expect(screen.getByRole("alert").textContent).toContain("periodo más corto");
+  });
+});
+
+describe("Comparación con el periodo anterior (MM-014 B1)", () => {
+  const card = (title: string) => screen.getAllByText(title, { selector: "dt" })[0]!.parentElement!;
+
+  it("pide los mismos 30 días justo antes y compara con flecha y texto", async () => {
+    mocks.previous = {
+      ...base,
+      from: "2026-01-30",
+      to: "2026-02-28",
+      revenue: 80000,
+      profit: 50000,
+      net_profit: 50000,
+    };
+    await renderPage({ ...base, net_profit: 60000 });
+    expect(mocks.previousCalls).toEqual([
+      expect.objectContaining({ p_from: "2026-01-30", p_to: "2026-02-28" }),
+    ]);
+    expect(card("Venta de productos").textContent).toContain("↑ +25 % vs. periodo anterior");
+    expect(card("Utilidad").textContent).toContain("↑ +20 % vs. periodo anterior");
+    expect(card("Utilidad neta").textContent).toContain("↑ +20 % vs. periodo anterior");
+    expect(screen.queryByText("Comparación con pedidos de costos completos")).toBeNull();
+  });
+
+  it("anterior negativo: diferencia en dinero, sin porcentaje", async () => {
+    mocks.previous = { ...base, profit: -10000, net_profit: -10000 };
+    await renderPage(base);
+    expect(card("Utilidad").textContent).toContain(`↑ +${m(70000)} vs. periodo anterior`);
+    expect(card("Utilidad").textContent).not.toContain("%");
+  });
+
+  it("sin pedidos en el anterior lo dice", async () => {
+    mocks.previous = { ...base, orders: 0, revenue: 0, profit: 0, net_profit: 0 };
+    await renderPage(base);
+    expect(card("Venta de productos").textContent).toContain("Sin datos en el periodo anterior");
+  });
+
+  it("costos incompletos en alguno de los dos: nota en la utilidad", async () => {
+    mocks.previous = { ...base, profit: 50000, orders_without_shipping_cost: 1 };
+    await renderPage(base);
+    expect(card("Utilidad").textContent).toContain("Comparación con pedidos de costos completos");
+    expect(card("Venta de productos").textContent).not.toContain("costos completos");
+  });
+
+  it("si el periodo anterior no carga, lo dice y no compara contra cero", async () => {
+    await renderPage(base);
+    expect(screen.getByText("No se pudo cargar el periodo anterior para comparar.")).toBeTruthy();
+    expect(card("Utilidad").textContent).not.toContain("vs. periodo anterior");
   });
 });

@@ -41,6 +41,36 @@ describe("correlation (MM-012 B3)", () => {
     });
   });
 
+  it("anidado sin origen: hereda el id de afuera como origin_event_id (MM-014)", async () => {
+    await withCorrelation("job-7", async () => {
+      await withCorrelation("evt-7", async () => {
+        await tick();
+        expect(currentCorrelation()).toEqual({ correlation_id: "evt-7", origin_event_id: "job-7" });
+      });
+    });
+  });
+
+  it("anidado con el mismo id: conserva el origen de afuera", async () => {
+    await withCorrelation(
+      "evt-8",
+      async () => {
+        await withCorrelation("evt-8", async () => {
+          expect(currentCorrelation()).toEqual({
+            correlation_id: "evt-8",
+            origin_event_id: "pay-8",
+          });
+        });
+      },
+      { origin_event_id: "pay-8" },
+    );
+  });
+
+  it("sin contexto padre no agrega origen", async () => {
+    await withCorrelation("solo-1", async () => {
+      expect(currentCorrelation()).toEqual({ correlation_id: "solo-1" });
+    });
+  });
+
   it("un id con forma libre no se usa (nunca datos del cliente)", () => {
     expect(safeCorrelationId("cliente@correo.mx con espacios")).toBeNull();
     expect(withCorrelation("a b", () => currentCorrelation())).toBeUndefined();

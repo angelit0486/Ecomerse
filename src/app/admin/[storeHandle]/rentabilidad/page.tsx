@@ -3,6 +3,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { centsToInput, formatMoney } from "@/lib/money/format";
+import {
+  compareProfit,
+  hasIncompleteCosts,
+  INCOMPLETE_COMPARE_NOTE,
+  NO_COMPARE_RANGE_NOTE,
+  previousProfitPeriod,
+  type ProfitDelta,
+} from "@/lib/profit/compare";
 import { profitCsvErrorMessage, profitCsvHref } from "@/lib/profit/export";
 import {
   bpsLabel,
@@ -21,6 +29,7 @@ import {
   profitCoverage,
   profitNotes,
   profitReportSchema,
+  type ProfitReport,
   revenueWithCost,
 } from "@/lib/profit/report";
 import {
@@ -89,6 +98,27 @@ export default async function ProfitPage({
       : await load(minusDays(today.to, PROFIT_RANGES[rangeKey]!.days - 1), today.to);
 
   const m = (cents: number) => formatMoney(cents, ctx.store.currency);
+  // MM-014 B1: el mismo número de días justo antes, con la misma cuenta. Si la
+  // lectura falla se dice, nunca se compara contra un cero inventado.
+  const prevRange = previousProfitPeriod(report);
+  let previous: ProfitReport | null | "error" = null;
+  if (prevRange) {
+    try {
+      previous = await load(prevRange.from, prevRange.to);
+    } catch {
+      previous = "error";
+    }
+  }
+  const prev = previous !== null && previous !== "error" ? previous : null;
+  const compareNote =
+    prevRange === null
+      ? NO_COMPARE_RANGE_NOTE
+      : previous === "error"
+        ? "No se pudo cargar el periodo anterior para comparar."
+        : null;
+  const vs = (current: number, before: (r: ProfitReport) => number): ProfitDelta | null =>
+    prev ? compareProfit(current, before(prev), prev.orders, m) : null;
+  const incompleteCompare = prev ? hasIncompleteCosts(report, prev) : false;
   const base = `/admin/${ctx.store.handle}`;
   const csvError = profitCsvErrorMessage(sp.csv);
   const withCost = revenueWithCost(report);
@@ -180,6 +210,9 @@ export default async function ProfitPage({
           </a>
         </div>
       </header>
+      {compareNote && report.orders > 0 && (
+        <p className="text-[13px] text-fg-muted">{compareNote}</p>
+      )}
       {csvError && (
         <p role="alert" className="rounded-md border border-fg p-4 text-sm">
           {csvError}
@@ -214,6 +247,10 @@ export default async function ProfitPage({
                 <div className="rounded-md border border-fg p-4">
                   <dt className="text-[13px] text-fg-muted">Utilidad</dt>
                   <dd className="mt-1 text-xl font-semibold tabular-nums">{m(report.profit)}</dd>
+                  <CompareLine
+                    delta={vs(report.profit, (r) => r.profit)}
+                    note={incompleteCompare ? INCOMPLETE_COMPARE_NOTE : null}
+                  />
                   {coverage.state === "partial" && (
                     <dd className="mt-1 text-[13px] text-fg-muted">
                       Calculada sobre el {coveredPctLabel(coverage.coveredPct)} de tus ventas; el
@@ -235,6 +272,7 @@ export default async function ProfitPage({
             <div className="rounded-md border border-border p-4">
               <dt className="text-[13px] text-fg-muted">Venta de productos</dt>
               <dd className="mt-1 text-xl font-semibold tabular-nums">{m(report.revenue)}</dd>
+              <CompareLine delta={vs(report.revenue, (r) => r.revenue)} />
             </div>
             {coverage.state !== "none" && (
               <div className="rounded-md border border-border p-4">
@@ -272,6 +310,7 @@ export default async function ProfitPage({
                   {realFees ? "Comisiones" : "Comisiones (estimadas)"}
                 </dt>
                 <dd className="mt-1 text-xl font-semibold tabular-nums">{m(net.paymentFees)}</dd>
+                <CompareLine delta={vs(net.paymentFees, (r) => netProfitView(r).paymentFees)} />
                 {feeSource && <dd className="mt-1 text-[13px] text-fg-muted">{feeSource}</dd>}
                 {!allFeesReal && (
                   <dd className="mt-1 text-[13px] text-fg-muted">
@@ -294,6 +333,10 @@ export default async function ProfitPage({
                   <dd className="mt-1 text-xl font-semibold tabular-nums">
                     {m(report.net_profit)}
                   </dd>
+                  <CompareLine
+                    delta={vs(report.net_profit, (r) => r.net_profit)}
+                    note={incompleteCompare ? INCOMPLETE_COMPARE_NOTE : null}
+                  />
                   {!report.net_profit_complete && (
                     <dd className="mt-1 text-[13px] text-fg-muted">
                       Incompleta: solo suma los pedidos con todos sus costos capturados.
@@ -599,5 +642,16 @@ export default async function ProfitPage({
         </section>
       )}
     </section>
+  );
+}
+
+/** Línea «vs. periodo anterior» de una tarjeta: flecha y texto, no solo color. */
+function CompareLine({ delta, note }: { delta: ProfitDelta | null; note?: string | null }) {
+  if (!delta) return null;
+  return (
+    <dd className="mt-1 text-[13px] text-fg-muted">
+      <span>{delta.text}</span>
+      {delta.kind !== "no_previous" && note && <span className="block">{note}</span>}
+    </dd>
   );
 }

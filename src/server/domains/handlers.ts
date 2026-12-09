@@ -1,6 +1,7 @@
 import type { Sql } from "@/server/db/role-clients";
 import { PermanentJobError, type JobHandler } from "@/server/jobs/types";
 import { UUID_RE } from "@/server/notifications/handlers";
+import { errorFields } from "@/server/observability/errors";
 
 import {
   DomainTakenError,
@@ -43,7 +44,7 @@ export function createDomainHandlers(deps: DomainDeps): Array<[string, JobHandle
     // Un fallo de DNS o del proveedor no corta la cadena: se registra como «aún
     // no» y la base programa la siguiente revisión (revisión del estudio, R-3).
     const txt = await deps.txt(verificationRecordName(target.hostname)).catch((error: unknown) => {
-      log.warn("DNS sin respuesta", { err: error });
+      log.warn("DNS sin respuesta", errorFields(error));
       return [] as string[];
     });
     const [match] = await deps.db<{ owned: boolean }[]>`
@@ -56,7 +57,7 @@ export function createDomainHandlers(deps: DomainDeps): Array<[string, JobHandle
       if (!ref && match?.owned) ref = (await deps.provider.add(target.hostname)).ref;
       if (ref) state = await deps.provider.state(target.hostname);
     } catch (error) {
-      log.warn("Proveedor de dominios sin respuesta", { err: error });
+      log.warn("Proveedor de dominios sin respuesta", errorFields(error));
       state = "pending";
     }
     const [result] = await deps.db<{ result: { status: string; owned: boolean } }[]>`

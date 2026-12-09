@@ -1,6 +1,7 @@
 import type { StoreText } from "@/lib/emails/store-texts";
 import type { Sql } from "@/server/db/role-clients";
 import type { Logger } from "@/server/observability/logger";
+import { errorFields } from "@/server/observability/errors";
 
 /**
  * Texto de la tienda para un correo del comprador (paso 20). Si la lectura
@@ -18,7 +19,11 @@ export async function fetchStoreText(
       select system.store_email_texts(${storeId}::uuid) as value`;
     return row?.value?.[template] ?? null;
   } catch (error) {
-    log.warn("notification.store_text_failed", { store_id: storeId, template, err: error });
+    log.warn("notification.store_text_failed", {
+      store_id: storeId,
+      template,
+      ...errorFields(error),
+    });
     return null;
   }
 }

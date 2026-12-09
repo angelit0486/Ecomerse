@@ -53,4 +53,22 @@ describe("StoreAlertsPanel", () => {
     expect(screen.getByText("Sin foto:", { exact: false })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Ver los productos" })).toBeTruthy();
   });
+
+  it("una alerta de rentabilidad no muestra conteo y enlaza a Rentabilidad (MM-014)", () => {
+    const alert: StoreAlert = {
+      key: "utilidad_baja",
+      level: "media",
+      title: "Utilidad neta a la baja",
+      count: null,
+      description: "Tu utilidad neta bajó 35 % frente al mes anterior.",
+      action: "a",
+      href: "/admin/mi-tienda/rentabilidad?rango=30",
+      linkLabel: "Ver rentabilidad de los últimos 30 días",
+    };
+    render(<StoreAlertsPanel alerts={[alert]} healthHref="/x" />);
+    expect(screen.getByText("Utilidad neta a la baja").textContent).toBe("Utilidad neta a la baja");
+    expect(screen.getByText(/bajó 35 %/)).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Ver rentabilidad de los últimos 30 días" });
+    expect(link.getAttribute("href")).toBe("/admin/mi-tienda/rentabilidad?rango=30");
+  });
 });

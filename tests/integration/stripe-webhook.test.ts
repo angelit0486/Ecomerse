@@ -24,10 +24,20 @@ const ACCOUNT = `acct_${run}000000000`;
 
 /** Sesiones que devuelve la API simulada, por id. */
 const sessions = new Map<string, Record<string, unknown>>();
+/** Consultas de la comisión (expansión del movimiento de saldo), MM-014 A.2. */
+let feeLookups = 0;
 const fetchImpl = (async (url: string) => {
+  const expandsFee = decodeURIComponent(url).includes("balance_transaction");
+  if (expandsFee) feeLookups += 1;
   const id = new URL(url).pathname.split("/").pop()!;
   const s = sessions.get(id);
-  return new Response(JSON.stringify(s ?? { error: {} }), { status: s ? 200 : 404 });
+  // Como Stripe: el cargo con su movimiento de saldo solo viene expandido si se pide.
+  const pi = s?.payment_intent as { latest_charge?: unknown } | undefined;
+  const body =
+    s && !expandsFee && pi && typeof pi.latest_charge === "object"
+      ? { ...s, payment_intent: { ...pi, latest_charge: "ch_sin_expandir" } }
+      : s;
+  return new Response(JSON.stringify(body ?? { error: {} }), { status: s ? 200 : 404 });
 }) as unknown as typeof fetch;
 const provider = createStripeProvider({
   secretKey: "sk_test_integration000",
@@ -210,19 +220,24 @@ describe("comisión real del procesador (MM-008)", () => {
     await feesFlag("profit_report", true);
   });
 
-  it("interruptor apagado: el pago se aplica y no se guarda comisión", async () => {
+  it("interruptor apagado: el pago se aplica, no se guarda comisión y no se consulta a Stripe", async () => {
     const o = await order();
     paidWithFee(o.checkoutId);
+    feeLookups = 0;
     expect((await deliver(event(o.checkoutId))).body.outcome).toBe("paid");
     expect(await feeOf(o.paymentId)).toBeNull();
+    // MM-014 A.2: con la función apagada no hay consulta extra de la comisión.
+    expect(feeLookups).toBe(0);
   });
 
   it("encendido: el webhook guarda lo que cobró Stripe y el reporte lo usa", async () => {
     await feesFlag("real_payment_fees", true);
     const o = await order();
     paidWithFee(o.checkoutId);
+    feeLookups = 0;
     expect((await deliver(event(o.checkoutId))).body.outcome).toBe("paid");
     expect(await feeOf(o.paymentId)).toBe(1891);
+    expect(feeLookups).toBe(1);
     const r = await feesReport(ownerId);
     expect(r.order_rows.find((x) => x.order_id === o.orderId)).toMatchObject({
       payment_fee: 1891,

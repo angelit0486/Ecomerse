@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   flags: new Set<string>(),
   permissions: new Set<string>(),
   calls: [] as Record<string, unknown>[],
+  // MM-014 B1: lo que devuelve el periodo anterior (si no, el mismo reporte).
+  previous: undefined as unknown,
 }));
 
 vi.mock("next/link", () => ({
@@ -39,6 +41,10 @@ vi.mock("@/server/db/rpc", () => ({
   callRpc: async (_: unknown, fn: string, args: Record<string, unknown>) => {
     if (fn !== "profit_by_channel") throw new Error(`rpc inesperada ${fn}`);
     mocks.calls.push(args);
+    if (args.p_from === "2026-11-18") {
+      if (mocks.previous instanceof Error) throw mocks.previous;
+      return mocks.previous ?? mocks.report;
+    }
     return mocks.report;
   },
 }));
@@ -87,6 +93,7 @@ beforeEach(() => {
   mocks.flags = new Set(["profit_report", "profit_by_channel"]);
   mocks.permissions = new Set(READER);
   mocks.calls = [];
+  mocks.previous = undefined;
 });
 afterEach(cleanup);
 
@@ -136,6 +143,8 @@ describe("Utilidad por canal", () => {
     expect(mocks.calls).toEqual([
       { p_store_id: "s1", p_from: null, p_to: null },
       { p_store_id: "s1", p_from: "2026-12-07", p_to: "2026-12-13" },
+      // El periodo anterior: los mismos 13 días del reporte, justo antes.
+      { p_store_id: "s1", p_from: "2026-11-18", p_to: "2026-11-30" },
     ]);
     const nav = screen.getByRole("navigation", { name: "Periodo" });
     expect(within(nav).getByRole("link", { current: "page" }).getAttribute("href")).toBe(
@@ -165,5 +174,35 @@ describe("Utilidad por canal", () => {
   it("explica por qué no se generó la descarga", async () => {
     await renderPage(undefined, "muchas");
     expect(screen.getByRole("alert").textContent).toContain("20,000");
+  });
+
+  it("compara la utilidad neta de cada canal con el periodo anterior (MM-014)", async () => {
+    mocks.previous = {
+      ...report,
+      channels: [row("storefront", { net_profit: 4000 }), row("admin", { net_profit: -500 })],
+      total: row("total", { net_profit: 10000 }),
+    };
+    await renderPage();
+    expect(
+      screen.getByRole("columnheader", { name: "Utilidad neta vs. anterior (pedidos completos)" }),
+    ).toBeTruthy();
+    const cell = (name: string) =>
+      screen.getByRole("row", { name: new RegExp(`^${name}`) }).querySelectorAll("td")[6]!
+        .textContent;
+    expect(cell("Tienda en línea")).toBe("↑ +50 % vs. periodo anterior");
+    // Anterior negativo: diferencia en dinero, sin porcentaje.
+    expect(cell("Capturado en el panel")).toBe(
+      `↑ +${formatMoney(1500, "MXN")} vs. periodo anterior`,
+    );
+    // Canal nuevo en este periodo: sin datos con qué comparar.
+    expect(cell("mostrador")).toBe("Sin datos en el periodo anterior");
+    expect(cell("Total")).toBe("↑ +30 % vs. periodo anterior");
+  });
+
+  it("si el periodo anterior no carga, lo dice y no inventa la comparación", async () => {
+    mocks.previous = new Error("db");
+    await renderPage();
+    expect(screen.getByText("No se pudo cargar el periodo anterior para comparar.")).toBeTruthy();
+    expect(screen.queryByText(/vs\. periodo anterior/)).toBeNull();
   });
 });

@@ -94,6 +94,10 @@ MANIFEST=(
   "20261217000100_webhook_resume_pending.sql 22edcf4814bc6311fb0697ee92ae4b840ee4c2e614fd4b57201df47a4824d939"
   # MM-013: una sola copia del cálculo de utilidad (app.profit_order_rows) y su descarga en CSV.
   "20261217000200_profit_order_rows.sql 04c47b6c045cceae251161910906894651fe6c58197cb333d6887ab9b4681ce6"
+  # MM-014: latidos sin falsas alarmas al desplegar, interruptor de la comisión real y contador global.
+  "20261218000100_ops_fixes.sql 54d42e9f15dec4933e4810ea4dd94fea18b00b39ae08dbff96068f5197ce96e9"
+  # MM-014: alertas de rentabilidad (neta negativa y caída frente al mes anterior).
+  "20261218000200_profit_alerts.sql 5b7da9bb817f2c0a48a6ea0a915df4e5f90364c2edb71cdd0c9f0dfe638ff389"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh
@@ -162,7 +166,7 @@ done
 
 echo "▸ 4. Verificación posterior (las mismas consultas del runbook, §5)"
 check() { [ "$(q -c "$2")" = "$3" ] && ok "$1" || fail "$1 (esperado $3, obtenido $(q -c "$2"))"; }
-check "versión final" "select public.app_schema_version()" "20261217000200"
+check "versión final" "select public.app_schema_version()" "20261218000200"
 check "1209-0100: store_profit_settings y order_shipping_costs con RLS forzado" "select bool_and(relrowsecurity and relforcerowsecurity) from pg_class where oid in ('public.store_profit_settings'::regclass, 'public.order_shipping_costs'::regclass)" "t"
 check "1117-0600 (transferencia): place_order aparta 24 horas con pago manual" "select prosrc ~ 'when v_provider = ''manual'' then 24 \* 60' from pg_proc where oid = 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)'::regprocedure" "t"
 check "1117-0600 (transferencia): place_order sigue solo para storefront_gateway" "select has_function_privilege('storefront_gateway', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('anon', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('authenticated', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute')" "t"

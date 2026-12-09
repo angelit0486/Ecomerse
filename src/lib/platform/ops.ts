@@ -44,7 +44,12 @@ export const opsSnapshotSchema = z.object({
     processing_failed: count,
     oldest_unprocessed_seconds: seconds,
   }),
-  payments: z.object({ pending_over_30m: count, payments_without_real_fee: count }),
+  payments: z.object({
+    pending_over_30m: count,
+    payments_without_real_fee: count,
+    // MM-014 A.6: sin filtrar por el interruptor (respuesta vieja: 0).
+    succeeded_payments_30d_without_real_fee: count,
+  }),
   heartbeats: z.array(opsHeartbeatSchema).catch([]),
 });
 export type OpsSnapshot = z.infer<typeof opsSnapshotSchema>;
@@ -76,7 +81,10 @@ export const OPS_DETAIL_TEXT: Record<string, string> = {
   events_unprocessed_1h: "Hay avisos de pago sin procesar desde hace más de una hora.",
   payments_pending_2h:
     "Hay pagos con referencia del proveedor pendientes desde hace más de 2 horas.",
+  heartbeat_pending: "Todavía no le toca su primera corrida (menos de 36 h desde la instalación).",
   heartbeat_missing: "Esta tarea aún no ha dejado ningún latido.",
+  heartbeat_missing_72h:
+    "Esta tarea no ha dejado ningún latido en más de 72 horas desde la instalación.",
   heartbeat_stale_36h: "La tarea diaria no ha terminado bien en 36 horas.",
   heartbeat_stale_72h: "La tarea diaria no ha terminado bien en 72 horas.",
 };

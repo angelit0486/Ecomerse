@@ -122,7 +122,7 @@ test("rentabilidad: apagada no aparece; utilidad con el costo del día de la ven
   await expect(page.getByRole("heading", { name: "Rentabilidad", level: 1 })).toBeVisible();
   // 2 tazas a $100 = $200 de venta (el envío de $99 no cuenta); costo 2 × $40.
   const card = (label: string) =>
-    page.locator("dl").first().locator("div").filter({ hasText: label }).locator("dd");
+    page.locator("dl").first().locator("div").filter({ hasText: label }).locator("dd").first();
   await expect(card("Utilidad")).toHaveText("$120.00");
   await expect(card("Margen")).toHaveText("60.0 %");
   await expect(card("Venta de productos")).toHaveText("$200.00");
@@ -322,4 +322,89 @@ test("otra tienda no ve la rentabilidad ni el costo de envío de esta", async ({
       select count(*)::int as n from public.payment_processor_fees where store_id = ${tenant.storeId}`;
   });
   expect(fees!.n).toBe(0);
+});
+
+test("compara con el periodo anterior y avisa en Inicio cuando la utilidad cae (MM-014)", async ({
+  page,
+}) => {
+  const email = `utilidad-cae-${run}@example.test`;
+  const userId = await createAuthUser(email);
+  const t = await createTenant(`uc${run}`, userId);
+  await grantPlanFeatures(t.storeId);
+  await admin`update public.stores set status = 'active', launched_at = now(), tax_rate_bps = 0
+               where id = ${t.storeId}`;
+  // Rentabilidad, utilidad por canal y «Salud de tu tienda» encendidas.
+  await admin`
+    insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
+    select f.key, 'store', ${t.storeId}, true, app.store_toggle_reason()
+      from unnest(array['profit_report', 'profit_by_channel', 'store_health']) as f(key)
+    on conflict (flag_key, scope, scope_id) do update set enabled = true`;
+  const variant = async (slug: string, cost: number) => {
+    const [p] = await admin<{ id: string }[]>`
+      insert into public.products (store_id, title, slug, status, published_at)
+      values (${t.storeId}, ${slug}, ${slug}, 'active', now()) returning id`;
+    const [v] = await admin<{ id: string }[]>`
+      insert into public.product_variants (store_id, product_id, sku, price, option_signature)
+      values (${t.storeId}, ${p!.id}, ${`${slug}-${run}`}, 10000, '') returning id`;
+    await admin`insert into public.variant_costs (store_id, variant_id, cost)
+                values (${t.storeId}, ${v!.id}, ${cost})`;
+    return { productId: p!.id, variantId: v!.id };
+  };
+  // Pedidos pagados sin envío (costos completos), de 10000 cada uno.
+  const sell = async (item: { productId: string; variantId: string }, daysAgo: number) => {
+    await admin.begin(async (sql) => {
+      const [o] = await sql<{ id: string }[]>`
+        insert into public.orders (store_id, number, display_number, checkout_idempotency_key, email,
+                                   customer_name, requires_shipping, currency, prices_include_tax,
+                                   tax_rate_bps, tax_applies_to_shipping, subtotal, total)
+        select ${t.storeId}, n, '#' || n, ${`e2e-${randomBytes(8).toString("hex")}`},
+               ${`cliente-${run}@example.test`}, 'Cliente', false, 'MXN', false, 0, false, 10000, 10000
+          from (select coalesce(max(o.number), 1000) + 1 as n from public.orders o
+                 where o.store_id = ${t.storeId}) x
+        returning id`;
+      await sql`
+        insert into public.order_items (store_id, order_id, variant_id, product_id, product_title,
+                                        product_type, requires_shipping, unit_price, quantity,
+                                        discount_allocation, tax_amount, line_total)
+        values (${t.storeId}, ${o!.id}, ${item.variantId}, ${item.productId}, 'Producto', 'physical',
+                false, 10000, 1, 0, 0, 10000)`;
+      await sql`set local session_replication_role = replica`;
+      await sql`update public.orders set paid_total = 10000, status = 'open', payment_status = 'paid',
+                       source = 'storefront', paid_at = now() - make_interval(days => ${daysAgo})
+                 where id = ${o!.id}`;
+    });
+  };
+  const barato = await variant("barato", 2000);
+  const caro = await variant("caro", 9000);
+  // 30 días anteriores: 5 × 8000 = $400.00. Últimos 30 días: 5 × 1000 = $50.00 (−87.5 %).
+  for (let i = 0; i < 5; i++) await sell(barato, 40);
+  for (let i = 0; i < 5; i++) await sell(caro, 3);
+
+  await loginNewStaff(page, email);
+  const base = `/admin/${t.handle}`;
+
+  await page.goto(`${base}/rentabilidad`);
+  await expect(page.getByText("↓ −87.5 % vs. periodo anterior").first()).toBeVisible();
+  await expect(page.getByText("= igual que el periodo anterior").first()).toBeVisible();
+
+  await page.goto(`${base}/rentabilidad/canales`);
+  await expect(
+    page.getByRole("columnheader", { name: "Utilidad neta vs. anterior (pedidos completos)" }),
+  ).toBeVisible();
+  await expect(page.getByText("↓ −87.5 % vs. periodo anterior").first()).toBeVisible();
+
+  await page.goto(base);
+  const alert = page.getByRole("listitem").filter({ hasText: "Utilidad neta a la baja" });
+  await expect(alert).toContainText(
+    "Tu utilidad neta bajó 87 % frente al mes anterior ($50.00 contra $400.00).",
+  );
+  await expect(alert).toContainText("La mayor caída está en «Tienda en línea».");
+  await alert.getByRole("link", { name: "Ver rentabilidad de los últimos 30 días" }).click();
+  await expect(page).toHaveURL(new RegExp(`${base}/rentabilidad\\?rango=30$`));
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Rentabilidad");
+  await expectNoSeriousA11yViolations(page);
+
+  // La otra tienda no ve nada de esta ni recibe su alerta.
+  await page.goto(`/admin/${tenant.handle}`);
+  await expect(page.getByText("Utilidad neta a la baja")).toHaveCount(0);
 });

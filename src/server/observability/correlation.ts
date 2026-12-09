@@ -30,7 +30,14 @@ export function withCorrelation<T>(
 ): T {
   const correlationId = safeCorrelationId(id);
   if (!correlationId) return fn();
-  const origin = safeCorrelationId(extra.origin_event_id);
+  // MM-014 A.4: sin origen explícito, un contexto anidado hereda el de afuera
+  // (la entrega de un webhook conserva el job que la reclamó).
+  const parent = storage.getStore();
+  const inherited =
+    parent && parent.correlation_id !== correlationId
+      ? parent.correlation_id
+      : parent?.origin_event_id;
+  const origin = safeCorrelationId(extra.origin_event_id) ?? safeCorrelationId(inherited);
   return storage.run(
     { correlation_id: correlationId, ...(origin ? { origin_event_id: origin } : {}) },
     fn,
