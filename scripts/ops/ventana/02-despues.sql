@@ -13,7 +13,7 @@
 with tipos_nuevos(tipo) as (
   select unnest(array[
     'access.invitation_email', 'access.support_access_notice', 'carts.recover',
-    'catalog.apply_sales', 'catalog.publish_run', 'catalog.publish_scheduled',
+    'catalog.apply_sales', 'catalog.publish_run', 'catalog.publish_scheduled', 'catalog.safety_margin',
     'compliance.recheck', 'data.retention', 'domains.attach_platform', 'domains.verify',
     'import.commit', 'media.backfill_variants', 'media.copy', 'media.fetch_remote',
     'media.process', 'media.purge_orphans', 'order.cancelled', 'order.created', 'order.delivered',
@@ -26,7 +26,7 @@ with tipos_nuevos(tipo) as (
   ]::text[])
 )
 select 'versión del esquema' as comprobacion, public.app_schema_version() as valor,
-       '20261209000100' as esperado, public.app_schema_version() = '20261209000100' as ok,
+       '20261210000200' as esperado, public.app_schema_version() = '20261210000200' as ok,
        'detener' as categoria
 union all
 select 'lecturas de Inicio (0100) solo para authenticated',

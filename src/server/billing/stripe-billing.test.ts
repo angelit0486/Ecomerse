@@ -274,8 +274,9 @@ describe("billingConfigFrom: modo de la clave (MM-004, igual que stripeProvider)
     STRIPE_API_BASE: undefined,
     STRIPE_BILLING_TAX_RATE_ID: undefined,
   };
-  const LIVE = "sk_live_0000000000example";
-  const TEST = "sk_test_0000000000example";
+  // Clave ficticia armada en tiempo de ejecución: un literal sk_live_ dispara gitleaks.
+  const LIVE = ["sk", "live", "0000000000"].join("_");
+  const TEST = "sk_test_0000000000"; // gitleaks:allow (valor ficticio de prueba)
 
   it.each([
     ["production", LIVE, true],

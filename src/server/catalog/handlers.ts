@@ -24,6 +24,26 @@ export function createCatalogHandlers(deps: CatalogJobDeps): Array<[string, JobH
     }
   };
   /**
+   * Job `catalog.safety_margin` (MM-006): una vez al día revisa las tiendas con
+   * el interruptor `safety_margin` y un margen mínimo. La base decide (avisa o
+   * pausa, nunca reactiva); aquí solo se invalida la caché de las tiendas con
+   * productos pausados, para que dejen de verse.
+   */
+  const safetyMargin: JobHandler = async (_job, { log, deadline }) => {
+    const rows: { store_id: string; action: string }[] = [];
+    for (let i = 0; i < 20 && Date.now() < deadline; i += 1) {
+      const batch = await deps.db<{ store_id: string; action: string }[]>`
+        select store_id, action from system.safety_margin_scan(500)`;
+      rows.push(...batch);
+      if (batch.length < 500) break;
+    }
+    const paused = rows.filter((r) => r.action === "paused");
+    for (const store of new Set(paused.map((r) => r.store_id))) deps.onPublished?.(store);
+    if (rows.length > 0) {
+      log.info("Margen de seguridad", { paused: paused.length, warned: rows.length - paused.length });
+    }
+  };
+  /**
    * Job `catalog.apply_sales` (ADR-030): cada minuto empieza y termina las
    * ofertas con fechas. La base cambia el precio y lo regresa; aquí solo se
    * invalida la caché de las tiendas cuyo precio cambió.
@@ -49,6 +69,7 @@ export function createCatalogHandlers(deps: CatalogJobDeps): Array<[string, JobH
   };
   return [
     ["catalog.publish_scheduled", publishScheduled],
+    ["catalog.safety_margin", safetyMargin],
     ["catalog.apply_sales", applySales],
   ];
 }

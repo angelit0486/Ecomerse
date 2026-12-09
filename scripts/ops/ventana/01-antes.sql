@@ -10,7 +10,7 @@ with tipos_nuevos(tipo) as (
   -- tests/unit/ventana-sql.test.ts falla si esta lista y el registro difieren.
   select unnest(array[
     'access.invitation_email', 'access.support_access_notice', 'carts.recover',
-    'catalog.apply_sales', 'catalog.publish_run', 'catalog.publish_scheduled',
+    'catalog.apply_sales', 'catalog.publish_run', 'catalog.publish_scheduled', 'catalog.safety_margin',
     'compliance.recheck', 'data.retention', 'domains.attach_platform', 'domains.verify',
     'import.commit', 'media.backfill_variants', 'media.copy', 'media.fetch_remote',
     'media.process', 'media.purge_orphans', 'order.cancelled', 'order.created', 'order.delivered',

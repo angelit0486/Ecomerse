@@ -71,6 +71,12 @@ export const STORE_FEATURES: Record<string, StoreFeatureCopy> = {
       "Cuánto te dejó lo que vendiste después del costo de cada producto: utilidad y margen por producto y por pedido. Necesita que captures el costo de tus productos.",
     where: "Este panel, en «Vender» → Rentabilidad",
   },
+  safety_margin: {
+    title: "Margen de seguridad",
+    description:
+      "Cada día revisa el margen de tus productos con su costo. Si alguno queda por debajo del mínimo que elijas, te avisa; si lo pides, también lo pausa para no vender con pérdida. Tú decides cuándo reactivarlo.",
+    where: "Este panel, en «Vender» → Rentabilidad",
+  },
   email_texts: {
     title: "Correos con tu texto",
     description:
