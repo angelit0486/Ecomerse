@@ -21,6 +21,7 @@ const ownerEmail = `utilidad-${run}@example.test`;
 let tenant: Awaited<ReturnType<typeof createTenant>>;
 let ownerId: string;
 let variantId: string;
+let orderId: string;
 
 async function asOwner<T>(work: (sql: typeof admin) => Promise<T>): Promise<T> {
   return (await admin.begin(async (sql) => {
@@ -83,6 +84,13 @@ test.beforeAll(async () => {
     })}, ${20000 + 9900}, ${`idem-${randomBytes(12).toString("hex")}`},
        ${createHash("sha256").update(randomBytes(32)).digest()}) as r`;
   await admin`select app.confirm_order_payment(${o!.r.payment.id}, 'system', 'manual')`;
+  orderId = o!.r.order_id;
+  // El pago se registra como de pasarela (simulada) para que lleve comisión; los
+  // pagos manuales no la llevan. Solo cambia la etiqueta del proveedor.
+  await admin.begin(async (sql) => {
+    await sql`set local session_replication_role = replica`;
+    await sql`update public.payments set provider = 'fake' where id = ${o!.r.payment.id}`;
+  });
   // El costo sube después de vender: el reporte conserva el del momento de la venta.
   await admin`update public.variant_costs set cost = 9000 where variant_id = ${variantId}`;
 });
@@ -117,12 +125,65 @@ test("rentabilidad: apagada no aparece; utilidad con el costo del día de la ven
   const row = page.getByRole("row").filter({ hasText: "Taza de barro" });
   await expect(row).toContainText("$120.00");
   await expect(row).toContainText("60.0 %");
-  await expect(
-    page.getByText("Todavía no se descuentan las comisiones de tu medio de pago"),
-  ).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 
   // Otro periodo sigue mostrando el pedido de hoy.
   await page.getByRole("link", { name: "7 días" }).click();
   await expect(card("Utilidad")).toHaveText("$120.00");
+
+  // ---- Utilidad neta (MM-005): falta el costo de envío y la comisión.
+  const neta = page.getByRole("region", { name: "Utilidad neta" });
+  const netCard = (label: string) =>
+    neta.locator("dl > div").filter({ hasText: label }).locator("dd").first();
+  await expect(neta.getByRole("status")).toContainText("Falta 1 pedido sin costo de envío");
+  await expect(netCard("Comisiones (estimadas)")).toHaveText("$0.00");
+  await expect(netCard("Utilidad neta")).toHaveText("$0.00");
+
+  // La dueña configura la comisión de su pasarela: 3.6 % + $4.00 por pago.
+  const feeForm = page.getByRole("form", { name: "Comisión de tu medio de pago" });
+  await feeForm.getByLabel("Porcentaje por pago").fill("3.6");
+  await feeForm.getByLabel("Monto fijo por pago").fill("4");
+  await feeForm.getByRole("button", { name: "Guardar comisión" }).click();
+  await expect(feeForm.getByRole("status")).toHaveText("Comisión guardada.");
+
+  // Y captura lo que pagó por enviar el pedido.
+  await page.goto(`${base}/pedidos/${orderId}`);
+  const envio = page.getByRole("region", { name: "Costo real del envío" });
+  await expect(envio).toContainText("Sin capturar");
+  await envio.getByLabel("Lo que pagaste por enviarlo").fill("85");
+  await envio.getByRole("button", { name: "Guardar costo de envío" }).click();
+  await expect(envio.getByRole("status")).toHaveText("Costo de envío guardado.");
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Costo real del envío" })).toContainText(
+    "Capturado: $85.00",
+  );
+
+  // Comisión: 3.6 % de $299 = 1076.4 ¢ → $10.76, + $4.00 = $14.76.
+  // Neta = $120 − $14.76 − $85 + $99 (envío cobrado, sin impuesto) = $119.24.
+  await page.goto(`${base}/rentabilidad`);
+  await expect(netCard("Comisiones (estimadas)")).toHaveText("$14.76");
+  await expect(netCard("Envío (costo real)")).toHaveText("$85.00");
+  await expect(netCard("Utilidad neta")).toHaveText("$119.24");
+  await expect(neta.getByRole("status")).toHaveCount(0);
+  await expectNoSeriousA11yViolations(page);
+});
+
+test("otra tienda no ve la rentabilidad ni el costo de envío de esta", async ({ page }) => {
+  const otherEmail = `utilidad-otra-${run}@example.test`;
+  const otherId = await createAuthUser(otherEmail);
+  await createTenant(`uo${run}`, otherId);
+  await loginNewStaff(page, otherEmail);
+  const base = `/admin/${tenant.handle}`;
+  expect((await page.goto(`${base}/rentabilidad`))?.status()).toBe(404);
+  expect((await page.goto(`${base}/pedidos/${orderId}`))?.status()).toBe(404);
+  // Ni por la API: la RPC exige pertenecer a la tienda.
+  const err = await admin
+    .begin(async (sql) => {
+      await sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: otherId, role: "authenticated", aal: "aal2" })}, true)`;
+      await sql`set local role authenticated`;
+      await sql`select public.profit_order_shipping_cost(${tenant.storeId}, ${orderId})`;
+      return null;
+    })
+    .catch((e: Error) => e.message);
+  expect(err).toBe("forbidden");
 });
