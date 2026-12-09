@@ -6,7 +6,7 @@
 -- =============================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(39);
+select plan(44);
 
 create function pg_temp.err(p_sql text) returns text language plpgsql as $$
 declare v_msg text; v_detail text;
@@ -176,6 +176,27 @@ select ok((select next_attempt_at > now() + interval '14 minutes' from public.we
 select is((select count(*)::int from system.jobs where type = 'webhook.deliver'
              and payload ->> 'delivery_id' = tests.fx('d_ok')::text and run_after > now() + interval '14 minutes'), 1,
           'con su job programado');
+-- MM-011 A.1: con el destino pausado o public_api apagado, no se reprograma ni se encola.
+create temp table pp_jobs as select count(*)::int as n from system.jobs where type = 'webhook.deliver'
+   and payload ->> 'delivery_id' = tests.fx('d_ok')::text;
+update public.webhook_endpoints set active = false
+ where id = (select endpoint_id from public.webhook_deliveries where id = tests.fx('d_ok'));
+update public.webhook_deliveries set next_attempt_at = now() where id = tests.fx('d_ok');
+select is(system.webhook_delivery_postpone(tests.fx('d_ok')), false, 'destino pausado: no se reprograma');
+select is((select next_attempt_at <= now() from public.webhook_deliveries where id = tests.fx('d_ok')), true,
+          'ni cambia su próximo intento');
+update public.webhook_endpoints set active = true
+ where id = (select endpoint_id from public.webhook_deliveries where id = tests.fx('d_ok'));
+update public.feature_flag_overrides set enabled = false
+ where flag_key = 'public_api' and scope = 'store' and scope_id = tests.fx('store_a');
+select is(system.webhook_delivery_postpone(tests.fx('d_ok')), false, 'public_api apagado: no se reprograma');
+select is((select count(*)::int from system.jobs where type = 'webhook.deliver'
+             and payload ->> 'delivery_id' = tests.fx('d_ok')::text), (select n from pp_jobs),
+          'y en ninguno de los dos casos se encola un job');
+select is((select status from public.webhook_deliveries where id = tests.fx('d_ok')), 'pending',
+          'la entrega queda pendiente (la reactiva el reintento manual)');
+update public.feature_flag_overrides set enabled = true
+ where flag_key = 'public_api' and scope = 'store' and scope_id = tests.fx('store_a');
 -- Pendiente vencida hace más de 15 min: el panel la puede reintentar.
 update public.webhook_deliveries set next_attempt_at = now() - interval '20 minutes' where id = tests.fx('d_ok');
 select tests.login('owner');
@@ -232,6 +253,6 @@ select ok((select count(*) = 1 and bool_and(coalesce(after::text, '') || coalesc
              from audit.audit_logs where action = 'webhook_endpoint.secret_rotated'),
           'auditado una vez, sin el secreto');
 
-select is(public.app_schema_version(), '20261214000100', 'versión del esquema');
+select is(public.app_schema_version(), '20261215000100', 'versión del esquema');
 select * from finish();
 rollback;

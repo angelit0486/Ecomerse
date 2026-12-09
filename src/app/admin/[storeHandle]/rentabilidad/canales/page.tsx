@@ -138,7 +138,7 @@ export default async function ProfitByChannelPage({
                     Ingresos
                   </th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">
-                    Utilidad
+                    Utilidad (pedidos completos)
                   </th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">
                     Comisiones
@@ -171,6 +171,9 @@ export default async function ProfitByChannelPage({
               </tfoot>
             </table>
           </div>
+          <p className="text-[13px] text-fg-muted">
+            Los ingresos cuentan todos los pedidos; la utilidad solo los de costos completos.
+          </p>
           <p className="text-[13px] text-fg-muted">
             Pedidos e ingresos cuentan todo lo pagado del canal. Utilidad, comisiones, envío (costo
             real menos lo cobrado sin impuesto) y utilidad neta son de los pedidos con todos sus

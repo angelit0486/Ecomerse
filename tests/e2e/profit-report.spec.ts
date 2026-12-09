@@ -237,6 +237,14 @@ test("rentabilidad: apagada no aparece; utilidad con el costo del día de la ven
   await expect(online).toContainText("$14.76");
   await expect(online).toContainText("$119.24");
   await expect(page.getByRole("row").filter({ hasText: "Total" })).toContainText("$119.24");
+  await expect(
+    page.getByRole("columnheader", { name: "Utilidad (pedidos completos)" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Los ingresos cuentan todos los pedidos; la utilidad solo los de costos completos.",
+    ),
+  ).toBeVisible();
   await expect(page.getByRole("status")).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
   await channelToggle(false);

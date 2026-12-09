@@ -30,7 +30,8 @@ Authorization: Bearer pruva_0123456789ab_EjemploFicticioNoEsUnaLlaveReal00000000
 ### Límite de uso
 
 - **Por llave:** 120 solicitudes por minuto. La ventana es **fija por minuto de reloj** (se reinicia al empezar cada minuto), no deslizante. Cuenta toda solicitud autenticada, también las que terminan en `404` o en error: la cuota se toma antes de leer los datos (MM-009).
-- **Por IP, solo intentos fallidos:** después de 60 autenticaciones fallidas en un minuto desde la misma IP, esa IP recibe `429` sin que se busque ninguna llave hasta el minuto siguiente. Una llave válida no gasta esta cuota.
+- **Por IP, solo intentos fallidos:** después de 60 autenticaciones fallidas en un minuto desde la misma IP, esa IP recibe `429` sin que se busque ninguna llave hasta el minuto siguiente. Una llave válida no gasta esta cuota, pero **también recibe `429`** mientras su IP esté bloqueada: si tu integración comparte salida (NAT, proxy corporativo) con algo que manda llaves inválidas, ese bloqueo te alcanza.
+- **Qué IP cuenta:** la que da el proxy de Vercel en `x-vercel-forwarded-for`; si no viene, la primera de `x-forwarded-for` y luego `x-real-ip`. Las solicitudes sin IP resoluble comparten un mismo cubo. Detalles y supuestos en `docs/operacion/api-publica.md`.
 
 Al pasar cualquiera de los dos, `429` con `Retry-After: 60` y el mismo formato de error.
 

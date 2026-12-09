@@ -4,7 +4,12 @@ import type { Sql } from "@/server/db/role-clients";
 import type { JobRecord } from "@/server/jobs/types";
 import { createLogger } from "@/server/observability/logger";
 
-import { createRetentionHandlers, MAX_RETENTION_BATCHES, type RetentionResult } from "./retention";
+import {
+  createRetentionHandlers,
+  MAX_RETENTION_BATCHES,
+  MAX_WEBHOOK_PURGE_BATCHES,
+  type RetentionResult,
+} from "./retention";
 
 const job: JobRecord = {
   id: "j1",
@@ -28,7 +33,10 @@ function result(over: Partial<RetentionResult> = {}): RetentionResult {
 }
 
 /** Base falsa: cada llamada a system.purge_retention devuelve el siguiente lote. */
-function fakeDb(batches: RetentionResult[], opts: { planFails?: boolean } = {}) {
+function fakeDb(
+  batches: RetentionResult[],
+  opts: { planFails?: boolean; hookBatches?: number[]; hooksFail?: boolean } = {},
+) {
   const queries: string[] = [];
   const hooks: string[] = [];
   const plans: string[] = [];
@@ -44,7 +52,10 @@ function fakeDb(batches: RetentionResult[], opts: { planFails?: boolean } = {}) 
     // MM-009: la purga de entregas de webhooks va aparte, una vez por corrida.
     if (sql.includes("purge_webhook_deliveries")) {
       hooks.push(sql);
-      return Promise.resolve([{ n: 7 }]);
+      if (opts.hooksFail)
+        return Promise.reject(Object.assign(new Error("secreto"), { code: "40P01" }));
+      const n = opts.hookBatches ? (opts.hookBatches[hooks.length - 1] ?? 0) : 7;
+      return Promise.resolve([{ n }]);
     }
     queries.push(sql);
     const r = batches[queries.length - 1] ?? result();
@@ -77,6 +88,31 @@ describe("data.retention (ADR-060)", () => {
     expect(hooks).toHaveLength(1);
     expect(hooks[0]).toContain("system.purge_webhook_deliveries()");
     expect(log).toContain('"webhook_deliveries":7');
+  });
+
+  it("la purga de entregas repite mientras salgan lotes llenos y suma (MM-011)", async () => {
+    const { db, hooks } = fakeDb([result()], { hookBatches: [1000, 1000, 250] });
+    const log = await run(db);
+    expect(hooks).toHaveLength(3);
+    expect(log).toContain('"webhook_deliveries":2250');
+  });
+
+  it("la purga de entregas no pasa de 20 lotes por corrida (MM-011)", async () => {
+    const { db, hooks } = fakeDb([result()], { hookBatches: Array(30).fill(1000) });
+    const log = await run(db);
+    expect(hooks).toHaveLength(MAX_WEBHOOK_PURGE_BATCHES);
+    expect(log).toContain(`"webhook_deliveries":${MAX_WEBHOOK_PURGE_BATCHES * 1000}`);
+  });
+
+  it("si la purga de entregas falla, lo demás sigue y solo queda el código (MM-011)", async () => {
+    const { db, queries, plans } = fakeDb([result({ carts: 5 })], { hooksFail: true });
+    const log = await run(db);
+    expect(queries).toHaveLength(1);
+    expect(plans).toHaveLength(1);
+    expect(log).toContain('"code":"40P01"');
+    expect(log).not.toContain("secreto");
+    expect(log).toContain('"carts":5');
+    expect(log).toContain("Retención de datos aplicada");
   });
 
   it("ajusta las funciones por plan una vez y registra cuántas apagó (MM-010)", async () => {

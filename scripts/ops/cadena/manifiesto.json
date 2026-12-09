@@ -1,0 +1,19 @@
+{
+  "descripcion": "Cadena de PRs apilados en el orden de fusión. Sin tokens ni URLs: solo números de PR y ramas (se leen de las referencias locales origin/*).",
+  "base": "claude/ecommerce-regulated-platform-41vu1e",
+  "pasos": [
+    {
+      "pr": 42,
+      "rama": "mm-002/tienda-estable",
+      "base": "claude/ecommerce-regulated-platform-41vu1e"
+    },
+    { "pr": 43, "rama": "mm-003/entornos", "base": "claude/ecommerce-regulated-platform-41vu1e" },
+    { "pr": 44, "rama": "mm-004/cobros", "base": "mm-003/entornos" },
+    { "pr": 45, "rama": "mm-005/utilidad-neta", "base": "mm-004/cobros" },
+    { "pr": 46, "rama": "mm-006/margen-seguridad", "base": "mm-005/utilidad-neta" },
+    { "pr": 47, "rama": "mm-007/api-webhooks", "base": "mm-006/margen-seguridad" },
+    { "pr": 48, "rama": "mm-008/comision-real", "base": "mm-007/api-webhooks" },
+    { "pr": 49, "rama": "mm-009/canal-y-correcciones", "base": "mm-008/comision-real" },
+    { "pr": 50, "rama": "mm-010/planes-y-comision", "base": "mm-009/canal-y-correcciones" }
+  ]
+}
