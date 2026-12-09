@@ -103,6 +103,12 @@ select tests.gw(format('select storefront.fake_payment_result(%L, %L, ''failed''
   (select id from public.payments where order_id = tests.fx('o2'))));
 select is((select status || '/' || payment_status from public.orders where id = tests.fx('o2')), 'pending_payment/failed',
   'pago rechazado: el pedido sigue pendiente con su reserva');
+-- En producción cada intento es su propia transacción; aquí todo corre en una
+-- sola y now() es el mismo, así que el intento fallido y el nuevo empatarían en
+-- created_at y «el último» saldría al azar. El fallido se fecha un segundo antes.
+set local session_replication_role = replica;
+update public.payments set created_at = created_at - interval '1 second' where order_id = tests.fx('o2');
+set local session_replication_role = origin;
 select is((tests.gw(format('select storefront.retry_payment(%L, %L, %L)', tests.fx('store_a'), tests.fx('o2'),
   sha256(convert_to('g-' || tests.tok('f2'), 'UTF8')))) ->> 'status'), 'created', 'reintento: nuevo intento de pago');
 select is((tests.gw(format('select storefront.retry_payment(%L, %L, %L)', tests.fx('store_a'), tests.fx('o2'),
