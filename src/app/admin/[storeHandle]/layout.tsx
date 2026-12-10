@@ -190,7 +190,7 @@ export default async function StoreLayout({ children, params }: Props) {
         className="flex flex-col gap-5 md:flex-row md:gap-8"
         data-mobile-inputs={mobileInputs ? "" : undefined}
       >
-        <aside className="md:w-56 md:shrink-0">
+        <aside className="md:w-56 md:shrink-0 print:hidden">
           <details className="mb-3 rounded-md border border-border md:mb-4">
             <summary className="flex min-h-11 cursor-pointer flex-col justify-center px-3 py-1 text-sm font-medium md:min-h-10">
               {ctx.store.name}
@@ -232,7 +232,7 @@ export default async function StoreLayout({ children, params }: Props) {
           />
         </aside>
         <div className="min-w-0 flex-1 space-y-4">
-          <div className="flex items-start gap-2">
+          <div className="flex items-start gap-2 print:hidden">
             <GlobalSearch storeHandle={ctx.store.handle} />
             <NoticesButton storeHandle={ctx.store.handle} />
             {showHealth ? (

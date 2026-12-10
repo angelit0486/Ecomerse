@@ -186,6 +186,14 @@ export default async function ProductPage({ params, searchParams }: Props) {
             </>
           ) : null}
         </p>
+        {product.variants.some((v) => v.barcode) ? (
+          <Link
+            href={`/admin/${ctx.store.handle}/productos/${product.id}/etiquetas`}
+            className="mt-1 inline-flex min-h-11 items-center text-sm underline"
+          >
+            Imprimir etiquetas
+          </Link>
+        ) : null}
         {sp.creado === "1" ? (
           <p role="status" className="mt-2 text-sm text-success">
             {/* Solo pide fotos si no tiene (auditoría UX-14: ya con foto, el aviso confundía). */}
