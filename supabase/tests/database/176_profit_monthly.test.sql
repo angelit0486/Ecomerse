@@ -163,7 +163,7 @@ select tests.logout();
 select ok(not has_function_privilege('anon', 'public.profit_monthly(uuid, integer)', 'execute'),
           'anon no ejecuta profit_monthly');
 
-select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261222000100', 'versión del esquema');
 
 select * from finish();
 rollback;

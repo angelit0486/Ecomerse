@@ -23,7 +23,7 @@ delete from system.jobs;
 delete from system.ops_heartbeats;
 
 -- ------------------------------------------------ 1. Esquema y permisos
-select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261222000100', 'versión del esquema');
 select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid = 'system.ops_heartbeats'::regclass),
           'ops_heartbeats: RLS habilitado y forzado');
 select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid = 'system.ops_alert_state'::regclass),

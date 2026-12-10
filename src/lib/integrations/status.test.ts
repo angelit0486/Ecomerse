@@ -172,3 +172,46 @@ describe("esquema y lista", () => {
     expect(new Set(Object.values(LEVEL_WORD)).size).toBe(4);
   });
 });
+
+describe("MM-018 A.2: cuentas manual y de prueba", () => {
+  it("manual activa: Pago manual: Activo, sin «Aún sin avisos»", () => {
+    expect(
+      paymentAccountLevel(
+        account({ provider: "manual", display_name: "Transferencia" }),
+        base,
+        when,
+      ),
+    ).toEqual({
+      level: "ok",
+      title: "Pago manual: Activo",
+      detail: "Cobros que confirmas tú; no recibe avisos.",
+      href: "/admin/tienda/ajustes/pagos",
+    });
+  });
+
+  it("de prueba activa: apagada, nunca «Funcionando»", () => {
+    expect(paymentAccountLevel(account({ provider: "fake" }), base, when)).toEqual({
+      level: "apagada",
+      title: "Pasarela de prueba",
+      detail: "Solo para pruebas; no cobra.",
+      href: "/admin/tienda/ajustes/pagos",
+    });
+  });
+
+  it("manual en error o apagada sigue la regla general", () => {
+    expect(
+      paymentAccountLevel(
+        account({ provider: "manual", display_name: "Transferencia", status: "error" }),
+        base,
+        when,
+      ),
+    ).toMatchObject({ level: "error", title: "Transferencia: Con error" });
+    expect(
+      paymentAccountLevel(
+        account({ provider: "manual", display_name: "Transferencia", status: "disabled" }),
+        base,
+        when,
+      ),
+    ).toMatchObject({ level: "apagada", title: "Transferencia: Apagada" });
+  });
+});

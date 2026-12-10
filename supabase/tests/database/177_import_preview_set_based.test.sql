@@ -103,6 +103,6 @@ select is((select array_agg(r order by r) from (
 select ok((select proconfig @> array['jit=off', 'search_path=""'] from pg_proc
              where oid = 'public.import_preview_changes(uuid, uuid)'::regprocedure),
           'la función corre sin JIT y con search_path vacío');
-select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261222000100', 'versión del esquema');
 select * from finish();
 rollback;

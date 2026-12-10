@@ -32,28 +32,30 @@ Cada integración se muestra con un nivel, que siempre lleva palabra y símbolo,
 | `active` con un aviso sin procesar de más de 1 hora | Atención: «Hay avisos sin procesar desde hace más de 1 hora» |
 | `active` sin nada de lo anterior                    | Funcionando: «Último aviso recibido: …» o «Aún sin avisos»   |
 
+Una cuenta de **pago manual** activa se muestra «Pago manual: Activo» (cobros que confirmas tú; no recibe avisos) y una **pasarela de prueba** activa, «Pasarela de prueba» como apagada (no cobra). Las reglas de avisos solo aplican a proveedores reales.
+
 Se muestran como máximo las 10 primeras cuentas por fecha de alta.
 
 ### API pública
 
-| Situación                                                                        | Se muestra                                       |
-| -------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Ninguna llave activa                                                             | Sin llaves (Apagada)                             |
-| Alguna entrega muerta en 7 días, o pendiente/fallida con más de 15 min de atraso | Atención: «N entregas detenidas o fallidas»      |
-| Lo demás                                                                         | Funcionando: última llave usada y última entrega |
+| Situación                                                                                                                     | Se muestra                                       |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Ninguna llave activa                                                                                                          | Sin llaves (Apagada)                             |
+| Alguna entrega muerta en 7 días, o pendiente/fallida de un destino activo, de los últimos 7 días, con más de 15 min de atraso | Atención: «N entregas detenidas o fallidas»      |
+| Lo demás                                                                                                                      | Funcionando: última llave usada y última entrega |
 
 ## De dónde sale cada dato
 
-| Dato                               | Origen                                                                                 |
-| ---------------------------------- | -------------------------------------------------------------------------------------- |
-| Estado, modo y nombre de la cuenta | `payment_accounts` (`status`, `mode`, `display_name`, `provider`)                      |
-| Último aviso recibido              | El `received_at` más reciente de `payment_events` de esa cuenta                        |
-| Avisos sin procesar / con error    | `payment_events` con `processed_at` vacío; con error si además hay `processing_error`  |
-| Llaves activas, revocadas, sin uso | `store_api_keys` (`revoked_at`, `last_used_at`)                                        |
-| Destinos activos e inactivos       | `webhook_endpoints.active`                                                             |
-| Entregas de los últimos 7 días     | `webhook_deliveries` por `status`, creadas en los últimos 7 días                       |
-| Entregas vencidas                  | `webhook_deliveries` pendientes o fallidas con `next_attempt_at` de hace más de 15 min |
-| Última entrega                     | El `delivered_at` más reciente                                                         |
+| Dato                               | Origen                                                                                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Estado, modo y nombre de la cuenta | `payment_accounts` (`status`, `mode`, `display_name`, `provider`)                                                                          |
+| Último aviso recibido              | El `received_at` más reciente de `payment_events` de esa cuenta                                                                            |
+| Avisos sin procesar / con error    | `payment_events` con `processed_at` vacío; con error si además hay `processing_error`                                                      |
+| Llaves activas, revocadas, sin uso | `store_api_keys` (`revoked_at`, `last_used_at`)                                                                                            |
+| Destinos activos e inactivos       | `webhook_endpoints.active`                                                                                                                 |
+| Entregas de los últimos 7 días     | `webhook_deliveries` por `status`, creadas en los últimos 7 días                                                                           |
+| Entregas vencidas                  | `webhook_deliveries` pendientes o fallidas de destinos activos, creadas en los últimos 7 días, con `next_attempt_at` de hace más de 15 min |
+| Última entrega                     | El `delivered_at` más reciente                                                                                                             |
 
 Las fechas se muestran en la zona horaria de la tienda.
 
