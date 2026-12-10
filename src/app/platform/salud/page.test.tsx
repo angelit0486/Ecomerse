@@ -144,6 +144,30 @@ describe("salud: tarjeta Operación (MM-012 B4)", () => {
     expect(page).toContain("Pagos sin comisión real, todas las tiendas (30 días)");
   });
 
+  it("rotula los códigos de latido: reintentos es aviso, muertos es código, desconocido tal cual (MM-016 A.3)", async () => {
+    const hb = (task: string, code: string, ok: number | null) => ({
+      task,
+      runs: 5,
+      failures: code === "jobs_dead" ? 1 : 0,
+      last_count: 1,
+      last_error_code: code,
+      last_run_seconds: 60,
+      last_ok_seconds: ok,
+    });
+    opsSnapshot = snapshot({
+      heartbeats: [
+        hb("jobs.runner", "jobs_retried", 60),
+        hb("webhooks.deliver", "jobs_dead", 7_200),
+        hb("payments.reconcile", "mp_timeout", 7_200),
+      ],
+    });
+    const page = await html();
+    expect(page).toContain("(Aviso: hubo reintentos (normal))");
+    expect(page).not.toContain("código jobs_retried");
+    expect(page).toContain("(código: dejó trabajos muertos)");
+    expect(page).toContain("(código: mp_timeout)");
+  });
+
   it("sin datos todavía: lo dice en lugar de dejar la tarjeta vacía", async () => {
     opsSnapshot = snapshot({ checks: [], heartbeats: [] });
     const page = await html();

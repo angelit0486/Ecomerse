@@ -98,6 +98,37 @@ export const OPS_TASK_LABELS: Record<string, string> = {
   "jobs.runner": "Ejecutor de trabajos",
 };
 
+/**
+ * Rótulos de los códigos que deja un latido (MM-016 A.3). `jobs_retried` llega
+ * con un latido sano: es un aviso, no un error. Un código desconocido se muestra
+ * tal cual.
+ */
+export const HEARTBEAT_CODE_LABELS: Record<string, string> = {
+  jobs_retried: "hubo reintentos (normal)",
+  jobs_dead: "dejó trabajos muertos",
+};
+const INFORMATIONAL_HEARTBEAT_CODES = new Set(["jobs_retried"]);
+
+/**
+ * Nota del código de un latido: «Aviso: …» si el código es informativo y la
+ * última corrida terminó bien; «código: …» en cualquier otro caso.
+ */
+export function heartbeatCodeNote(
+  h: Pick<OpsHeartbeat, "last_error_code" | "last_run_seconds" | "last_ok_seconds">,
+): string | null {
+  const code = h.last_error_code;
+  if (!code) return null;
+  const text = HEARTBEAT_CODE_LABELS[code] ?? code;
+  // «Reciente»: el último éxito es la última corrida (mismo instante, con margen).
+  const lastRunOk =
+    h.last_ok_seconds !== null &&
+    h.last_run_seconds !== null &&
+    h.last_ok_seconds <= h.last_run_seconds + 60;
+  return INFORMATIONAL_HEARTBEAT_CODES.has(code) && lastRunOk
+    ? `Aviso: ${text}`
+    : `código: ${text}`;
+}
+
 export function opsCheckLabel(check: string): string {
   return OPS_CHECK_LABELS[check] ?? check;
 }

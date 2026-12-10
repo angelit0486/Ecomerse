@@ -35,12 +35,27 @@ export type ProfitDelta =
 
 const ARROW = { up: "↑", down: "↓", flat: "=" } as const;
 
-/** Porcentaje con un decimal calculado con enteros («+12.5 %»). */
+/**
+ * Porcentaje con un decimal calculado con enteros («+12.5 %», MM-016 A.5): las
+ * décimas salen de una división entera con `BigInt` y redondeo de la mitad
+ * hacia afuera del cero, sin coma flotante aunque el anterior pase de 10^12
+ * centavos. Si la variación no es 0 pero no llega a 0.1 %, se dice así.
+ */
 function percentLabel(delta: number, previous: number): { value: number; label: string } {
-  const tenths = Math.round((delta * 1000) / previous);
-  const value = tenths / 10;
-  const abs = Math.abs(value).toLocaleString("es-MX", { maximumFractionDigits: 1 });
-  return { value, label: `${value > 0 ? "+" : value < 0 ? "−" : ""}${abs} %` };
+  const num = BigInt(Math.abs(Math.trunc(delta))) * 1000n;
+  const den = BigInt(Math.trunc(previous));
+  let tenths = num / den;
+  if ((num % den) * 2n >= den) tenths += 1n;
+  const sign = delta > 0 ? "+" : "−";
+  if (tenths === 0n) {
+    return { value: 0, label: `menos de 0.1 %` };
+  }
+  const whole = tenths / 10n;
+  const frac = tenths % 10n;
+  const wholeText = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const abs = frac === 0n ? wholeText : `${wholeText}.${frac}`;
+  const value = ((delta < 0 ? -1 : 1) * Number(tenths)) / 10;
+  return { value, label: `${sign}${abs} %` };
 }
 
 /**
