@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   flags: new Set<string>(),
   permissions: new Set<string>(),
   calls: [] as Record<string, unknown>[],
+  partial: null as unknown,
+  reportCalls: [] as Record<string, unknown>[],
 }));
 
 vi.mock("next/link", () => ({
@@ -37,6 +39,11 @@ vi.mock("@/server/auth/store-context-page", () => ({
 vi.mock("@/server/supabase/server", () => ({ createSupabaseServerClient: async () => ({}) }));
 vi.mock("@/server/db/rpc", () => ({
   callRpc: async (_: unknown, fn: string, args: Record<string, unknown>) => {
+    if (fn === "profit_report") {
+      mocks.reportCalls.push(args);
+      if (mocks.partial instanceof Error) throw mocks.partial;
+      return mocks.partial;
+    }
     if (fn !== "profit_monthly") throw new Error(`rpc inesperada ${fn}`);
     mocks.calls.push(args);
     if (mocks.data instanceof Error) throw mocks.data;
@@ -111,6 +118,9 @@ beforeEach(() => {
   mocks.flags = new Set(["profit_report"]);
   mocks.permissions = new Set(["analytics.read", "products.cost.read"]);
   mocks.calls = [];
+  // Los primeros 10 días de noviembre: 2 pedidos, neta 5000.
+  mocks.partial = report({ from: "2026-11-01", to: "2026-11-10", orders: 2, net_profit: 5000 });
+  mocks.reportCalls = [];
 });
 afterEach(cleanup);
 
@@ -156,7 +166,9 @@ describe("Utilidad mes a mes", () => {
     expect(nov.textContent).toContain("Sin datos en el periodo anterior");
     const dec = within(table).getByRole("row", { name: /diciembre 2026/ });
     expect(dec.textContent).toContain("(en curso)");
-    expect(dec.textContent).toContain("↓ −116.7 % vs. periodo anterior");
+    // MM-017 A.4: contra los mismos 10 días de noviembre (neta 5000), no contra
+    // noviembre completo.
+    expect(dec.textContent).toContain("↓ −150 % vs. los mismos 10 días del mes anterior");
     expect(screen.getByText("Mes en curso: lleva 10 días.")).toBeTruthy();
   });
 
@@ -188,5 +200,42 @@ describe("Utilidad mes a mes", () => {
       "No se pudo cargar la utilidad mes a mes",
     );
     expect(screen.getByRole("heading", { name: "Utilidad mes a mes" })).toBeTruthy();
+  });
+
+  it("MM-017 A.4: el mes en curso pide los mismos días del mes anterior", async () => {
+    await renderPage();
+    expect(mocks.reportCalls).toEqual([
+      { p_store_id: "s1", p_from: "2026-11-01", p_to: "2026-11-10" },
+    ]);
+    expect(screen.queryByText(/No se pudo comparar el mes en curso/)).toBeNull();
+  });
+
+  it("MM-017 A.4: si esa lectura falla, «—» en la celda y un aviso", async () => {
+    mocks.partial = new Error("boom");
+    await renderPage();
+    const dec = screen.getByRole("row", { name: /diciembre 2026/ });
+    expect(dec.lastElementChild!.textContent).toBe("—");
+    expect(screen.getByText("No se pudo comparar el mes en curso.")).toBeTruthy();
+    // El resto de la tabla sigue con su comparación normal.
+    const nov = screen.getByRole("row", { name: /noviembre 2026/ });
+    expect(nov.textContent).toContain("Sin datos en el periodo anterior");
+  });
+
+  it("MM-017 A.5: un mes sin pedidos no dice «↓ −100 %»; el siguiente, «Sin datos»", async () => {
+    mocks.data = {
+      timezone: "America/Mexico_City",
+      months: [
+        month("2026-09", "2026-09-30", false, { orders: 3, revenue: 30000, net_profit: 9000 }),
+        month("2026-10", "2026-10-31", false, {}),
+        month("2026-11", "2026-11-30", false, { orders: 1, revenue: 10000, net_profit: 3000 }),
+      ],
+    };
+    await renderPage();
+    const oct = screen.getByRole("row", { name: /octubre 2026/ });
+    expect(oct.textContent).not.toMatch(/%/);
+    expect(oct.lastElementChild!.textContent).toBe("—");
+    const nov = screen.getByRole("row", { name: /noviembre 2026/ });
+    expect(nov.textContent).toContain("Sin datos en el periodo anterior");
+    expect(mocks.reportCalls).toHaveLength(0);
   });
 });

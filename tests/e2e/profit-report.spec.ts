@@ -517,8 +517,9 @@ test("utilidad mes a mes: dos meses, el mes en curso y la comparación (MM-016)"
     values (${t.storeId}, ${p!.id}, ${`vela-${run}`}, 10000, '') returning id`;
   await admin`insert into public.variant_costs (store_id, variant_id, cost)
               values (${t.storeId}, ${v!.id}, 4000)`;
-  // Un pedido de $100.00 sin envío. `monthsAgo = 1`: cinco días antes de que empiece
-  // el mes en curso (en la zona de la tienda), así que cae en el mes anterior.
+  // Un pedido de $100.00 sin envío. `monthsAgo = 1`: el día 1 del mes anterior a
+  // mediodía (en la zona de la tienda), así que cae dentro de «los mismos N días
+  // del mes anterior» con que se compara el mes en curso (MM-017 A.4).
   const sell = async (monthsAgo: 0 | 1) => {
     await admin.begin(async (sql) => {
       const [o] = await sql<{ id: string }[]>`
@@ -540,7 +541,8 @@ test("utilidad mes a mes: dos meses, el mes en curso y la comparación (MM-016)"
       await sql`update public.orders o set paid_total = 10000, status = 'open', payment_status = 'paid',
                        source = 'storefront',
                        paid_at = case when ${monthsAgo} = 0 then now()
-                         else (date_trunc('month', now() at time zone s.timezone) - interval '5 days')
+                         else (date_trunc('month', now() at time zone s.timezone)
+                               - interval '1 month' + interval '12 hours')
                               at time zone s.timezone end
                   from public.stores s
                  where o.id = ${o!.id} and s.id = o.store_id`;
@@ -573,7 +575,10 @@ test("utilidad mes a mes: dos meses, el mes en curso y la comparación (MM-016)"
   const current = rows.filter({ hasText: "(en curso)" });
   await expect(current).toHaveCount(1);
   await expect(current).toContainText("30.00");
-  await expect(current).toContainText("↓ −50 % vs. periodo anterior");
+  await expect(current).toContainText(
+    /↓ −50 % vs\. (los mismos \d+ días|el primer día) del mes anterior/,
+  );
+  await expect(page.getByText("No se pudo comparar el mes en curso.")).toHaveCount(0);
   const previous = rows.nth(11);
   await expect(previous).toContainText("60.00");
   await expect(previous).toContainText("Sin datos en el periodo anterior");

@@ -9,8 +9,12 @@ import {
   MONTHLY_INCOMPLETE_NOTE,
   type MonthlyRow,
   monthlyRows,
+  PARTIAL_COMPARE_FAILED,
+  type PartialPrevious,
+  partialPreviousRange,
   profitMonthlySchema,
 } from "@/lib/profit/monthly";
+import { profitReportSchema } from "@/lib/profit/report";
 import { hasPermission } from "@/server/auth/context";
 import { getStoreContextForPage } from "@/server/auth/store-context-page";
 import { callRpc } from "@/server/db/rpc";
@@ -51,7 +55,28 @@ export default async function ProfitMonthlyPage({
     const data = profitMonthlySchema.parse(
       await callRpc(supabase, "profit_monthly", { p_store_id: ctx.store.id, p_months: MONTHS }),
     );
-    rows = monthlyRows(data, m);
+    // MM-017 A.4: el mes en curso se compara contra los mismos días del mes
+    // anterior (un mes completo contra unos días siempre «baja»). Si esa lectura
+    // falla, solo esa celda queda en «—»; la tabla se muestra igual.
+    let partial: PartialPrevious | undefined;
+    const idx = data.months.findIndex((x) => x.in_progress);
+    const cur = idx > 0 ? data.months[idx]! : null;
+    if (cur && cur.report.orders > 0) {
+      const range = partialPreviousRange(cur.from, cur.to);
+      try {
+        const prev = profitReportSchema.parse(
+          await callRpc(supabase, "profit_report", {
+            p_store_id: ctx.store.id,
+            p_from: range.from,
+            p_to: range.to,
+          }),
+        );
+        partial = { days: range.days, report: prev };
+      } catch {
+        partial = { days: range.days, report: null };
+      }
+    }
+    rows = monthlyRows(data, m, partial);
   } catch {
     rows = null;
   }
@@ -160,6 +185,11 @@ export default async function ProfitMonthlyPage({
         </table>
       </div>
       {incomplete && <p className="text-[13px] text-fg-muted">{MONTHLY_INCOMPLETE_NOTE}.</p>}
+      {rows.some((r) => r.previousUnavailable) && (
+        <p role="status" className="text-[13px] text-fg-muted">
+          {PARTIAL_COMPARE_FAILED}.
+        </p>
+      )}
 
       {/* Las barras repiten la columna «Utilidad neta»: el dato siempre está en la tabla. */}
       <div aria-hidden="true" className="space-y-1">
