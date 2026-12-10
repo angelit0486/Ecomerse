@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as Heartbeat from "@/server/observability/heartbeat";
+
 // MM-016 A.4: el cableado del latido del ejecutor en runQueuedJobs.
 const runJobs = vi.fn();
 const recordHeartbeat = vi.fn();
@@ -15,7 +17,7 @@ vi.mock("@/server/observability/ops-alerts", () => ({
   evaluateOpsAlerts: (...a: unknown[]) => evaluateOpsAlerts(...a),
 }));
 vi.mock("@/server/observability/heartbeat", async (orig) => ({
-  ...(await orig<typeof import("@/server/observability/heartbeat")>()),
+  ...(await orig<typeof Heartbeat>()),
   recordHeartbeat: (...a: unknown[]) => recordHeartbeat(...a),
 }));
 

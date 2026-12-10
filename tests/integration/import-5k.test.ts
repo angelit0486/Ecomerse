@@ -13,6 +13,18 @@ import { createLogger } from "@/server/observability/logger";
  * Los planes se siembran por SQL (imports_create tiene su pgTAP); aquí se prueba
  * el job import.commit de punta a punta, con el mismo handler que en producción.
  */
+// Tablas que lee la vista previa (directo o vía app.import_find_variant).
+const IMPORT_TABLES = [
+  "import_jobs",
+  "import_job_rows",
+  "products",
+  "product_variants",
+  "product_options",
+  "product_option_values",
+  "variant_option_values",
+  "inventory_levels",
+  "inventory_locations",
+];
 const admin = postgres(process.env.TEST_ADMIN_DATABASE_URL!, { max: 2, onnotice: () => {} });
 const worker = postgres(process.env.TEST_WORKER_DATABASE_URL!, {
   max: 2,
@@ -244,10 +256,56 @@ describe("import.commit con 5 000 filas", () => {
         return { c: row!.c, ms: plan!["QUERY PLAN"][0]!["Execution Time"] };
       });
     const preview = async () => (await timedPreview()).c;
+    const slowPreviewDiagnosis = async (importJobId: string, measured: number) => {
+      try {
+        return await admin.begin(async (sql) => {
+          await sql`select set_config('request.jwt.claims', ${JSON.stringify({
+            sub: ownerId,
+            role: "authenticated",
+            aal: "aal2",
+          })}, true), set_config('role', 'authenticated', true)`;
+          const plan = await sql<{ "QUERY PLAN": string }[]>`
+            explain (analyze, buffers)
+            select public.import_preview_changes(${storeId}, ${importJobId})`;
+          await sql`reset role`;
+          const stats = await sql<
+            {
+              relname: string;
+              n_live_tup: string;
+              n_dead_tup: string;
+              last_analyze: string | null;
+              last_autoanalyze: string | null;
+            }[]
+          >`
+            select relname, n_live_tup::text, n_dead_tup::text,
+                   last_analyze::text, last_autoanalyze::text
+              from pg_stat_user_tables
+             where schemaname = 'public'
+               and relname = any(${IMPORT_TABLES})
+             order by relname`;
+          return [
+            `vista previa: ${measured} ms (límite 5000)`,
+            "explain (analyze, buffers):",
+            ...plan.map((r) => `  ${r["QUERY PLAN"]}`),
+            "pg_stat_user_tables (relname n_live_tup n_dead_tup last_analyze last_autoanalyze):",
+            ...stats.map(
+              (r) =>
+                `  ${r.relname} ${r.n_live_tup} ${r.n_dead_tup} ${r.last_analyze ?? "-"} ${r.last_autoanalyze ?? "-"}`,
+            ),
+          ].join("\n");
+        });
+      } catch (error) {
+        return `vista previa: ${measured} ms (límite 5000); sin diagnóstico: ${(error as Error).name}`;
+      }
+    };
 
     const { c: before, ms } = await timedPreview();
-    // Con miles de productos el resumen no debe frenar la vista previa.
-    expect(ms).toBeLessThan(5000);
+    // Con miles de productos el resumen no debe frenar la vista previa. MM-016 A.6:
+    // si se pasa, el mensaje del fallo lleva el plan con búferes y el estado de las
+    // estadísticas de las tablas cargadas (CI tardó 8–10 s; en local ~200 ms). El
+    // límite de 5 s no cambia.
+    const diagnosis = ms < 5000 ? "" : await slowPreviewDiagnosis(job!.id, ms);
+    expect(ms, diagnosis).toBeLessThan(5000);
     expect(before).toMatchObject({
       price_changes: ROWS,
       price_up: ROWS,

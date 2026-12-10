@@ -79,7 +79,7 @@ Con _Rentabilidad_ y _Salud de tu tienda_ encendidas, **«Qué atender hoy»** e
 
 | Alerta                    | Cuándo aparece                                                                                                                                                                             | Urgencia   |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
-| «Utilidad neta negativa»  | La utilidad neta de los **últimos 30 días** es menor que $0 (con al menos un pedido completo).                                                                                             | Urgente    |
+| «Utilidad neta negativa»  | La utilidad neta de los **últimos 30 días** es menor que $0, con **al menos 3 pedidos completos** (MM-016: una sola venta con envío caro ya no dispara la alerta urgente).                 | Urgente    |
 | «Utilidad neta a la baja» | La utilidad neta de los últimos 30 días bajó **30 % o más** frente a los **30 días anteriores**, con **al menos 5 pedidos completos en cada periodo** y la utilidad anterior mayor que $0. | Importante |
 
 - Solo cuentan los pedidos **con todos sus costos capturados** (la base de la utilidad neta): un pedido incompleto nunca dispara ni apaga una alerta.
@@ -87,7 +87,8 @@ Con _Rentabilidad_ y _Salud de tu tienda_ encendidas, **«Qué atender hoy»** e
 - El porcentaje se redondea hacia abajo (nunca exagera la caída).
 - Cada alerta enlaza a _Rentabilidad_ con los mismos 30 días.
 - **Sin correos ni mensajes:** solo se muestran en el panel.
-- Los umbrales (30 días, 30 %, 5 pedidos) son constantes en `public.store_alerts` (`20261218000200_profit_alerts.sql`); el propietario puede pedir ajustarlos. Pruebas en `supabase/tests/database/173_profit_alerts.test.sql`.
+- Los umbrales (30 días, 30 %, 5 pedidos para la caída, 3 pedidos para la negativa) son constantes en `public.store_alerts` (`20261220000100_store_alerts_profit_tuning.sql`); son una propuesta y el propietario puede pedir ajustarlos. Pruebas en `supabase/tests/database/173_profit_alerts.test.sql` y `175_store_alerts_tuning.test.sql`.
+- Desde MM-016 la función lee los pedidos de los 60 días **una sola vez** por llamada (antes, una vez más para el peor canal).
 
 ## Utilidad neta en Inicio (MM-015)
 
