@@ -35,6 +35,7 @@ import { createSupabaseServerClient } from "@/server/supabase/server";
 
 import { CardError, ComparisonLine } from "./_shared/home-cards";
 import { panelFlagEnabled } from "./_shared/panel-flags";
+import { fiveDayPlan, todayLabel } from "@/lib/onboarding/five-day-plan";
 import { launchProgress, launchSteps } from "@/lib/onboarding/launch-steps";
 import { loadLaunchInput } from "@/server/onboarding/launch-guide";
 
@@ -357,7 +358,10 @@ export default async function StoreHomePage({ params, searchParams }: Props) {
   let launch: ReturnType<typeof launchCopy> | null = null;
   if (ctx.store.status === "draft" && canManage) {
     const input = await loadLaunchInput(await createSupabaseServerClient(), ctx.store);
-    launch = launchCopy(input ? launchProgress(launchSteps(input)) : "error");
+    const steps = input ? launchSteps(input) : null;
+    launch = steps
+      ? launchCopy(launchProgress(steps), todayLabel(fiveDayPlan(steps)))
+      : launchCopy("error");
   }
   const quickActions = [
     {

@@ -228,3 +228,23 @@ export function barcodeRects(bars: number[], moduleWidth: number): { x: number; 
   }
   return rects;
 }
+
+// Ancho de módulo (barra más fina) fijo en mm (MM-019 A.1): el SVG se dibuja a
+// tamaño real en lugar de estirarse a lo ancho de la etiqueta.
+export const QUIET_MODULES: Record<BarcodeKind, number> = { ean13: 11, code128: 10 };
+export const PREFERRED_MODULE_MM: Record<BarcodeKind, number> = { ean13: 0.33, code128: 0.25 };
+/** Por debajo de esto los lectores comunes ya no leen el código. */
+export const MIN_MODULE_MM = 0.19;
+
+/** Módulo y ancho total (con zona libre) para que el código quepa en `usableMm`, o `null` si no cabe legible. */
+export function labelFit(
+  kind: BarcodeKind,
+  value: string,
+  usableMm: number,
+): { moduleMm: number; widthMm: number; modules: number } | null {
+  const bars = kind === "ean13" ? ean13Bars(value) : code128Bars(value);
+  const modules = bars.length + QUIET_MODULES[kind] * 2;
+  const moduleMm = Math.min(PREFERRED_MODULE_MM[kind], usableMm / modules);
+  if (moduleMm < MIN_MODULE_MM) return null;
+  return { moduleMm, widthMm: Math.round(moduleMm * modules * 100) / 100, modules };
+}

@@ -37,7 +37,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         </div>
       </header>
       {/* Landmark principal (auditoría del panel: faltaba en 126 pantallas). */}
-      <main data-panel className="mx-auto max-w-6xl px-4 py-5 md:py-8 print:max-w-none print:p-0">
+      <main data-panel className="mx-auto max-w-6xl px-4 py-5 md:py-8">
         {children}
       </main>
     </div>

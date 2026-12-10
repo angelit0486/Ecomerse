@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { barcodeBars, barcodeRects, type BarcodeKind } from "@/lib/labels/barcode";
+import { barcodeBars, barcodeRects, QUIET_MODULES, type BarcodeKind } from "@/lib/labels/barcode";
 import {
   expandLabels,
   LABEL_PRESETS,
+  LABEL_USABLE_MM,
+  type LabelFit,
   parseCopies,
   parsePreset,
   type LabelPreset,
@@ -36,7 +38,6 @@ const LABEL_CLASS: Record<LabelPreset, string> = {
   "rollo-50x25": "h-[25mm] w-[50mm] p-[1.5mm] text-[7pt]",
   "hoja-a4-3x8": "h-[37mm] w-[70mm] p-[2.5mm] text-[8pt]",
 };
-const QUIET_MODULES: Record<BarcodeKind, number> = { ean13: 11, code128: 10 };
 
 function one(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
@@ -46,7 +47,9 @@ function variantName(v: ProductDetail["variants"][number]): string {
   return Object.values(v.options).join(" / ");
 }
 
-function BarcodeSvg({ code, kind }: { code: string; kind: BarcodeKind }) {
+// Tamaño real en mm con el ancho de módulo de `labelFit` (MM-019 A.1): el
+// código no se estira ni se encoge con el largo del valor.
+function BarcodeSvg({ code, kind, fit }: { code: string; kind: BarcodeKind; fit: LabelFit }) {
   const bars = barcodeBars(code) ?? [];
   const quiet = QUIET_MODULES[kind];
   const width = bars.length + quiet * 2;
@@ -55,9 +58,10 @@ function BarcodeSvg({ code, kind }: { code: string; kind: BarcodeKind }) {
       role="img"
       aria-label={`Código de barras ${code}`}
       viewBox={`0 0 ${width} 40`}
-      preserveAspectRatio="none"
+      width={`${fit.widthMm}mm`}
+      height="9mm"
       shapeRendering="crispEdges"
-      className="block h-[9mm] w-full"
+      className="mx-auto block"
     >
       <rect x={0} y={0} width={width} height={40} fill="#ffffff" />
       {barcodeRects(bars, 1).map((r) => (
@@ -106,9 +110,11 @@ export default async function ProductLabelsPage({ params, searchParams }: Props)
     sku: v.sku,
     price: v.price,
   }));
-  const result = expandLabels(items, copies);
+  const result = expandLabels(items, copies, LABEL_USABLE_MM[preset]);
   const withoutCode = result.withoutCode;
+  const tooLong = result.tooLong;
   const hasAnyCode = items.length > withoutCode.length;
+  const printable = result.ok && result.labels.length > 0;
 
   return (
     <section className="space-y-6 print:space-y-0">
@@ -160,16 +166,21 @@ export default async function ProductLabelsPage({ params, searchParams }: Props)
             >
               Actualizar
             </button>
-            {result.ok ? <PrintButton /> : null}
+            {printable ? <PrintButton /> : null}
           </form>
 
-          {result.ok ? (
+          {result.ok && !printable ? (
+            <p role="status" className="text-sm">
+              Ningún código de este producto cabe legible en este formato.
+            </p>
+          ) : result.ok ? (
             <>
               <p className="text-sm text-fg-muted print:hidden">
                 {result.labels.length === 1 ? "1 etiqueta" : `${result.labels.length} etiquetas`} ·{" "}
                 {LABEL_PRESETS[preset].label}
               </p>
-              <ol aria-label="Etiquetas" className={SHEET_CLASS[preset]}>
+              {/* Al imprimir solo se ve la hoja (data-print-root, globals.css), como las notas de empaque. */}
+              <ol aria-label="Etiquetas" data-print-root className={SHEET_CLASS[preset]}>
                 {result.labels.map((label, i) => (
                   <li
                     key={`${label.variantId}-${i}`}
@@ -187,7 +198,9 @@ export default async function ProductLabelsPage({ params, searchParams }: Props)
                       </p>
                     </div>
                     <div>
-                      <BarcodeSvg code={label.barcode} kind={label.kind} />
+                      {label.fit ? (
+                        <BarcodeSvg code={label.barcode} kind={label.kind} fit={label.fit} />
+                      ) : null}
                       <p className="text-center font-mono tracking-wider">{label.barcode}</p>
                     </div>
                   </li>
@@ -201,6 +214,24 @@ export default async function ProductLabelsPage({ params, searchParams }: Props)
           )}
         </>
       )}
+
+      {tooLong.length > 0 ? (
+        <div className="space-y-1 text-sm print:hidden">
+          <h2 className="font-medium">
+            {tooLong.length === 1
+              ? "1 presentación con código demasiado largo para este formato"
+              : `${tooLong.length} presentaciones con código demasiado largo para este formato`}{" "}
+            (prueba la hoja A4 o un código más corto)
+          </h2>
+          <ul className="list-disc pl-5">
+            {tooLong.map((v) => (
+              <li key={v.variantId}>
+                {v.name || product.title}: {v.barcode}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {withoutCode.length > 0 && hasAnyCode ? (
         <div className="space-y-1 text-sm print:hidden">

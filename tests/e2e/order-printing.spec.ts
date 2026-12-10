@@ -138,6 +138,11 @@ test("notas de empaque: apagado no aparece; en lote y por pedido; solo las notas
   await expect(page.getByRole("button", { name: "Imprimir 2 notas" })).toBeHidden();
   await expect(page.getByRole("link", { name: "← Por surtir" })).toBeHidden();
   await expect(page.getByRole("navigation").first()).toBeHidden();
+  // MM-019 A.2: la impresión de etiquetas no movió las notas: siguen en la esquina
+  // de la hoja y a todo lo ancho, sin el relleno del panel.
+  const slipBox = await slips.first().boundingBox();
+  expect(slipBox!.x).toBeLessThan(8);
+  expect(slipBox!.width).toBeGreaterThan((page.viewportSize()?.width ?? 0) * 0.9);
   await page.screenshot({ path: "test-results/notas-de-empaque-impresion.png", fullPage: true });
   await page.emulateMedia({ media: "screen" });
 

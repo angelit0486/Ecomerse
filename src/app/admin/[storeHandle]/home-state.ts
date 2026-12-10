@@ -12,7 +12,11 @@ type Result<T> = { data?: T | null; count?: number | null; error: unknown };
  * Texto y acción de la tarjeta «Tu tienda aún no está publicada», con la misma
  * cuenta que «Configura tu tienda» (launch-steps). "error": no se pudo revisar.
  */
-export function launchCopy(progress: LaunchProgress | "error"): {
+export function launchCopy(
+  progress: LaunchProgress | "error",
+  /** «Día N · título» del plan de 5 días (MM-019 B2); null si no hay día de hoy. */
+  today: string | null = null,
+): {
   message: string;
   cta: string;
   next: string | null;
@@ -24,7 +28,7 @@ export function launchCopy(progress: LaunchProgress | "error"): {
       next: null,
     };
   }
-  const steps = `Llevas ${progress.done} de ${progress.total} pasos.`;
+  const steps = `Llevas ${progress.done} de ${progress.total} pasos.${today ? ` Hoy toca: ${today}.` : ""}`;
   if (progress.blocking === 0) {
     return {
       message: `${launchSummary(progress)} ${steps}`,

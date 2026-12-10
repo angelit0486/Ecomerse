@@ -154,6 +154,41 @@ describe("página de etiquetas", () => {
     expect(screen.queryByRole("button", { name: "Imprimir" })).toBeNull();
   });
 
+  it("el SVG va a tamaño real: ancho en mm, sin style ni preserveAspectRatio=none (MM-019 A.1)", async () => {
+    await renderPage();
+    const svg = screen.getByRole("img", { name: "Código de barras 4006381333931" });
+    expect(svg.getAttribute("width")).toBe("38.61mm");
+    expect(svg.getAttribute("height")).toBe("9mm");
+    expect(svg.getAttribute("preserveAspectRatio")).toBeNull();
+    expect(svg.getAttribute("style")).toBeNull();
+  });
+
+  it("un código demasiado largo para el rollo no genera etiqueta y se lista aparte", async () => {
+    const long = "ABCDEFGHIJ-123456789";
+    mocks.product = product([variant(), variant({ id: "v9", sku: "CAF-L", barcode: long })]);
+    await renderPage();
+    expect(screen.queryByRole("img", { name: `Código de barras ${long}` })).toBeNull();
+    expect(
+      screen.getByText(/1 presentación con código demasiado largo para este formato/),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("list", { name: "Etiquetas" })).getAllByRole("listitem"),
+    ).toHaveLength(1);
+    cleanup();
+    // En la hoja A4 sí cabe.
+    await renderPage({ preset: "hoja-a4-3x8" });
+    expect(screen.getByRole("img", { name: `Código de barras ${long}` })).toBeTruthy();
+    expect(screen.queryByText(/demasiado largo/)).toBeNull();
+  });
+
+  it("si ningún código cabe, no hay hoja ni botón de imprimir", async () => {
+    mocks.product = product([variant({ barcode: "A".repeat(32) })]);
+    await renderPage();
+    expect(screen.queryByRole("list", { name: "Etiquetas" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Imprimir" })).toBeNull();
+    expect(screen.getByText(/Ningún código de este producto cabe/)).toBeTruthy();
+  });
+
   it("sin códigos muestra cómo agregarlos", async () => {
     mocks.product = product([variant({ barcode: null })]);
     await renderPage();
