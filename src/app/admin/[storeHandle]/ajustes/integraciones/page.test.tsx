@@ -345,4 +345,11 @@ describe("Integraciones", () => {
       ["integrations.queued_check_failed", { error_name: "Error", error_code: "57014" }],
     ]);
   });
+
+  it("enlaza al estado de integraciones (MM-017)", async () => {
+    render(await IntegrationsPage({ params }));
+    expect(screen.getByRole("link", { name: "Estado de integraciones" }).getAttribute("href")).toBe(
+      "/admin/tienda/ajustes/estado",
+    );
+  });
 });

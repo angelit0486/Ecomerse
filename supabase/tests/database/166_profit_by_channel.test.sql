@@ -233,7 +233,7 @@ select tests.logout();
 select ok(not has_function_privilege('anon', 'public.profit_by_channel(uuid, date, date)', 'execute')
           and has_function_privilege('authenticated', 'public.profit_by_channel(uuid, date, date)', 'execute'),
           'solo authenticated la ejecuta');
-select is(public.app_schema_version(), '20261220000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
 
 select * from finish();
 rollback;

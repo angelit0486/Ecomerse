@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
@@ -109,6 +110,14 @@ export default async function IntegrationsPage({ params }: Props) {
           Conecta herramientas externas con llaves de solo lectura y recibe avisos firmados de tus
           pedidos. Ninguna llave da acceso a tu panel ni puede cambiar datos. Consulta la guía en{" "}
           <code>docs/integraciones/api-v1.md</code>.
+        </p>
+        <p className="text-sm">
+          <Link
+            href={`/admin/${ctx.store.handle}/ajustes/estado`}
+            className="font-medium underline"
+          >
+            Estado de integraciones
+          </Link>
         </p>
       </header>
 

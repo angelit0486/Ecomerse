@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { hasPermission } from "@/server/auth/context";
@@ -102,6 +103,14 @@ export default async function PaymentsSettingsPage({ params, searchParams }: Pro
         <h1 className="text-xl font-semibold">Pagos</h1>
         <p className="text-sm text-fg-muted">
           El dinero de cada venta llega directo a tu cuenta: la plataforma nunca lo retiene.
+        </p>
+        <p className="text-sm">
+          <Link
+            href={`/admin/${ctx.store.handle}/ajustes/estado`}
+            className="font-medium underline"
+          >
+            Estado de integraciones
+          </Link>
         </p>
       </header>
 

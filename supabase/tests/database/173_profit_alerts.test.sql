@@ -199,7 +199,7 @@ select is(pg_temp.profit(tests.fx('store_a')), 'null'::jsonb, 'con Rentabilidad 
 select is(public.store_alerts(tests.fx('store_a')) ? 'profit', true, 'la clave existe y vale null');
 select tests.logout();
 
-select is(public.app_schema_version(), '20261220000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
 
 select * from finish();
 rollback;

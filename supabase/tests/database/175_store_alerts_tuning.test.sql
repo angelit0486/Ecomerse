@@ -117,7 +117,7 @@ select is(pg_temp.profit(tests.fx('store_a')) -> 'drop', '{"pct": 75, "worst_cha
           'con la utilidad por canal: el peor canal sale de la misma lectura');
 select tests.logout();
 
-select is(public.app_schema_version(), '20261220000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
 
 select * from finish();
 rollback;
