@@ -193,6 +193,11 @@ export default async function ProfitPage({
           <p className="text-sm text-fg-muted">
             Pedidos pagados del {dayLabel(report.from)} al {dayLabel(report.to)}.
           </p>
+          <p className="text-sm">
+            <Link href={`${base}/rentabilidad/mensual`} className="font-medium underline">
+              Ver mes a mes
+            </Link>
+          </p>
           {byChannel && (
             <p className="text-sm">
               <Link
