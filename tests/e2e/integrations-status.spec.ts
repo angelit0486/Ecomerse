@@ -11,7 +11,8 @@ import {
 } from "./support";
 
 /**
- * Estado de integraciones (MM-017 B2): la dueña ve su cuenta de pagos con un
+ * Estado de integraciones (MM-017 B2): la dueña ve su cuenta de pagos real (una
+ * de prueba no cuenta desde MM-018 A.2) con un
  * aviso sin procesar desde hace 2 horas y la API pública con una entrega
  * vencida, las dos en «Atención». Un miembro sin `payments.manage` ni
  * `store.update` recibe 404.
@@ -31,8 +32,9 @@ test("la dueña ve «Atención» en pagos y en la API; un miembro sin permisos, 
     on conflict (flag_key, scope, scope_id) do update set enabled = true`;
 
   const [acct] = await admin<{ id: string }[]>`
-    insert into public.payment_accounts (store_id, provider, mode, status, display_name)
-    values (${t.storeId}, 'fake', 'test', 'active', 'Pasarela E2E') returning id`;
+    insert into public.payment_accounts (store_id, provider, mode, status, display_name, public_config)
+    values (${t.storeId}, 'stripe', 'test', 'active', 'Pasarela E2E',
+            '{"stripe_account_id":"acct_E2Etest0001"}') returning id`;
   await admin`
     insert into public.payment_events (store_id, payment_account_id, provider_event_id, type, payload,
                                        signed_at, received_at)

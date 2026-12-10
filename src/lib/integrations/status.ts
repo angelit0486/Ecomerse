@@ -115,6 +115,24 @@ export function paymentAccountLevel(
       href,
     };
   }
+  // MM-018 A.2: una cuenta manual o de prueba activa no es una integración que
+  // reciba avisos; las reglas de avisos solo aplican a proveedores reales.
+  if (a.status === "active" && a.provider === "manual") {
+    return {
+      level: "ok",
+      title: "Pago manual: Activo",
+      detail: "Cobros que confirmas tú; no recibe avisos.",
+      href,
+    };
+  }
+  if (a.status === "active" && a.provider === "fake") {
+    return {
+      level: "apagada",
+      title: "Pasarela de prueba",
+      detail: "Solo para pruebas; no cobra.",
+      href,
+    };
+  }
   if (a.events_failed > 0) {
     return {
       level: "atencion",

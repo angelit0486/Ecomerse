@@ -251,7 +251,7 @@ select ok(not has_function_privilege('anon', 'public.integrations_status(uuid)',
           'anon no puede ejecutarla');
 
 -- ------------------------------------------------------------ versión
-select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261222000100', 'versión del esquema');
 
 select * from finish();
 rollback;

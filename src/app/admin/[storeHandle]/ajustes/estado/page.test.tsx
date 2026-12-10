@@ -195,4 +195,14 @@ describe("Estado de integraciones", () => {
     await renderPage();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
+
+  it("MM-018 A.2: solo una cuenta manual: «Pago manual: Activo», sin «Aún sin avisos»", async () => {
+    mocks.data = {
+      payments: { accounts: [account({ provider: "manual", display_name: "Transferencia" })] },
+      api: null,
+    };
+    await renderPage();
+    expect(section(/Pago manual: Activo/).textContent).toContain("✓ Funcionando");
+    expect(screen.queryByText(/Aún sin avisos/)).toBeNull();
+  });
 });

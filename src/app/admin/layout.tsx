@@ -20,7 +20,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   await requireStaffSession();
   return (
     <div className={`${inter.className} min-h-dvh`}>
-      <header className="flex items-center justify-between border-b border-border bg-surface px-4 py-3">
+      <header className="flex items-center justify-between border-b border-border bg-surface px-4 py-3 print:hidden">
         <PruvaLogo title="PRUVA · Panel" className="h-6 w-auto text-accent" />
         <div className="flex items-center gap-2">
           <Link
@@ -37,7 +37,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         </div>
       </header>
       {/* Landmark principal (auditoría del panel: faltaba en 126 pantallas). */}
-      <main data-panel className="mx-auto max-w-6xl px-4 py-5 md:py-8">
+      <main data-panel className="mx-auto max-w-6xl px-4 py-5 md:py-8 print:max-w-none print:p-0">
         {children}
       </main>
     </div>

@@ -244,7 +244,7 @@ select tests.logout();
 select is(system.record_payment_fee(tests.fx('store_b'), tests.fx('pb'), 600, 'MXN', 'stripe'), false,
           'B con su interruptor apagado: no registra');
 
-select is(public.app_schema_version(), '20261221000200', 'versión de la base');
+select is(public.app_schema_version(), '20261222000100', 'versión de la base');
 
 select * from finish();
 rollback;
