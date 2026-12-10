@@ -136,6 +136,10 @@ describe("alertas de rentabilidad (MM-014 B2)", () => {
       ["utilidad_baja", "media"],
     ]);
     expect(alerts[0]!.description).toMatch(/utilidad neta es de -\$123\.45/);
+    // MM-016 A.2: la base exige 3 pedidos completos; el texto siempre habla en plural.
+    expect(alerts[0]!.description).toContain(
+      "estás perdiendo dinero en los 12 pedidos con todos sus costos",
+    );
   });
 
   it("usa la moneda de la tienda", () => {

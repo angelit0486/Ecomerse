@@ -499,3 +499,85 @@ test("Inicio muestra la utilidad neta solo con Rentabilidad y Rentabilidad seña
   await page.goto(`/admin/${tenant.handle}`);
   await expect(page.getByText("Lámpara con pérdida")).toHaveCount(0);
 });
+
+test("utilidad mes a mes: dos meses, el mes en curso y la comparación (MM-016)", async ({
+  page,
+}) => {
+  const email = `utilidad-mensual-${run}@example.test`;
+  const userId = await createAuthUser(email);
+  const t = await createTenant(`um${run}`, userId);
+  await grantPlanFeatures(t.storeId);
+  await admin`update public.stores set status = 'active', launched_at = now(), tax_rate_bps = 0
+               where id = ${t.storeId}`;
+  const [p] = await admin<{ id: string }[]>`
+    insert into public.products (store_id, title, slug, status, published_at)
+    values (${t.storeId}, 'Vela de soya', 'vela', 'active', now()) returning id`;
+  const [v] = await admin<{ id: string }[]>`
+    insert into public.product_variants (store_id, product_id, sku, price, option_signature)
+    values (${t.storeId}, ${p!.id}, ${`vela-${run}`}, 10000, '') returning id`;
+  await admin`insert into public.variant_costs (store_id, variant_id, cost)
+              values (${t.storeId}, ${v!.id}, 4000)`;
+  // Un pedido de $100.00 sin envío. `monthsAgo = 1`: cinco días antes de que empiece
+  // el mes en curso (en la zona de la tienda), así que cae en el mes anterior.
+  const sell = async (monthsAgo: 0 | 1) => {
+    await admin.begin(async (sql) => {
+      const [o] = await sql<{ id: string }[]>`
+        insert into public.orders (store_id, number, display_number, checkout_idempotency_key, email,
+                                   customer_name, requires_shipping, currency, prices_include_tax,
+                                   tax_rate_bps, tax_applies_to_shipping, subtotal, total)
+        select ${t.storeId}, n, '#' || n, ${`e2e-${randomBytes(8).toString("hex")}`},
+               ${`cliente-${run}@example.test`}, 'Cliente', false, 'MXN', false, 0, false, 10000, 10000
+          from (select coalesce(max(o.number), 1000) + 1 as n from public.orders o
+                 where o.store_id = ${t.storeId}) x
+        returning id`;
+      await sql`
+        insert into public.order_items (store_id, order_id, variant_id, product_id, product_title,
+                                        product_type, requires_shipping, unit_price, quantity,
+                                        discount_allocation, tax_amount, line_total)
+        values (${t.storeId}, ${o!.id}, ${v!.id}, ${p!.id}, 'Vela de soya', 'physical',
+                false, 10000, 1, 0, 0, 10000)`;
+      await sql`set local session_replication_role = replica`;
+      await sql`update public.orders o set paid_total = 10000, status = 'open', payment_status = 'paid',
+                       source = 'storefront',
+                       paid_at = case when ${monthsAgo} = 0 then now()
+                         else (date_trunc('month', now() at time zone s.timezone) - interval '5 days')
+                              at time zone s.timezone end
+                  from public.stores s
+                 where o.id = ${o!.id} and s.id = o.store_id`;
+    });
+  };
+  await sell(1);
+  // El costo sube antes de la venta de este mes: la neta baja de $60.00 a $30.00.
+  await admin`update public.variant_costs set cost = 7000 where variant_id = ${v!.id}`;
+  await sell(0);
+
+  await loginNewStaff(page, email);
+  const base = `/admin/${t.handle}`;
+
+  // Rentabilidad apagada: la página mensual no existe.
+  expect((await page.goto(`${base}/rentabilidad/mensual`))?.status()).toBe(404);
+
+  await admin`
+    insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
+    values ('profit_report', 'store', ${t.storeId}, true, app.store_toggle_reason())
+    on conflict (flag_key, scope, scope_id) do update set enabled = true`;
+
+  // El enlace de Rentabilidad llega a la página.
+  await page.goto(`${base}/rentabilidad`);
+  await page.getByRole("link", { name: "Ver mes a mes" }).click();
+  await expect(page).toHaveURL(new RegExp(`${base}/rentabilidad/mensual$`));
+  await expect(page.getByRole("heading", { name: "Utilidad mes a mes" })).toBeVisible();
+
+  const rows = page.getByRole("table").getByRole("row");
+  await expect(rows).toHaveCount(13); // encabezado + 12 meses
+  const current = rows.filter({ hasText: "(en curso)" });
+  await expect(current).toHaveCount(1);
+  await expect(current).toContainText("30.00");
+  await expect(current).toContainText("↓ −50 % vs. periodo anterior");
+  const previous = rows.nth(11);
+  await expect(previous).toContainText("60.00");
+  await expect(previous).toContainText("Sin datos en el periodo anterior");
+  await expect(page.getByText(/^Mes en curso: lleva \d+ días?\.$/)).toBeVisible();
+  await expect(rows.filter({ hasText: "Sin pedidos" })).toHaveCount(10);
+  await expectNoSeriousA11yViolations(page);
+});

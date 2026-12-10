@@ -1,5 +1,6 @@
 import {
   agoText,
+  heartbeatCodeNote,
   OPS_TASK_LABELS,
   opsCheckLabel,
   opsDetailText,
@@ -104,7 +105,7 @@ function OpsBody({ snapshot }: { snapshot: OpsSnapshot }) {
                 <dd className="tabular-nums">
                   Corrió {agoText(h.last_run_seconds)} · último éxito {agoText(h.last_ok_seconds)}
                   {h.failures > 0 ? ` · ${h.failures} de ${h.runs} con error` : ""}
-                  {h.last_error_code ? ` (código ${h.last_error_code})` : ""}
+                  {heartbeatCodeNote(h) ? ` (${heartbeatCodeNote(h)})` : ""}
                 </dd>
               </div>
             ))}

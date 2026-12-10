@@ -79,7 +79,7 @@ Con _Rentabilidad_ y _Salud de tu tienda_ encendidas, **«Qué atender hoy»** e
 
 | Alerta                    | Cuándo aparece                                                                                                                                                                             | Urgencia   |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
-| «Utilidad neta negativa»  | La utilidad neta de los **últimos 30 días** es menor que $0 (con al menos un pedido completo).                                                                                             | Urgente    |
+| «Utilidad neta negativa»  | La utilidad neta de los **últimos 30 días** es menor que $0, con **al menos 3 pedidos completos** (MM-016: una sola venta con envío caro ya no dispara la alerta urgente).                 | Urgente    |
 | «Utilidad neta a la baja» | La utilidad neta de los últimos 30 días bajó **30 % o más** frente a los **30 días anteriores**, con **al menos 5 pedidos completos en cada periodo** y la utilidad anterior mayor que $0. | Importante |
 
 - Solo cuentan los pedidos **con todos sus costos capturados** (la base de la utilidad neta): un pedido incompleto nunca dispara ni apaga una alerta.
@@ -87,7 +87,8 @@ Con _Rentabilidad_ y _Salud de tu tienda_ encendidas, **«Qué atender hoy»** e
 - El porcentaje se redondea hacia abajo (nunca exagera la caída).
 - Cada alerta enlaza a _Rentabilidad_ con los mismos 30 días.
 - **Sin correos ni mensajes:** solo se muestran en el panel.
-- Los umbrales (30 días, 30 %, 5 pedidos) son constantes en `public.store_alerts` (`20261218000200_profit_alerts.sql`); el propietario puede pedir ajustarlos. Pruebas en `supabase/tests/database/173_profit_alerts.test.sql`.
+- Los umbrales (30 días, 30 %, 5 pedidos para la caída, 3 pedidos para la negativa) son constantes en `public.store_alerts` (`20261220000100_store_alerts_profit_tuning.sql`); son una propuesta y el propietario puede pedir ajustarlos. Pruebas en `supabase/tests/database/173_profit_alerts.test.sql` y `175_store_alerts_tuning.test.sql`.
+- Desde MM-016 la función lee los pedidos de los 60 días **una sola vez** por llamada (antes, una vez más para el peor canal).
 
 ## Utilidad neta en Inicio (MM-015)
 
@@ -103,6 +104,17 @@ Con _Rentabilidad_ y _Salud de tu tienda_ encendidas, **«Qué atender hoy»** e
 - La utilidad aquí es **de producto**: no resta comisiones ni envío (esos se reparten por pedido, no por producto).
 - Un producto entra solo si **todas** sus unidades vendidas tienen costo. Los que no, se cuentan aparte («N productos sin costo capturado») con enlace a su ficha para capturarlo.
 - El umbral de 10 % es la constante `c_low_margin_bps = 1000` de `public.profit_products_at_risk` (`20261219000100_profit_dashboard.sql`); el propietario puede pedir ajustarlo. Pruebas en `supabase/tests/database/174_profit_dashboard.test.sql`.
+
+## Mes a mes (MM-016)
+
+_Rentabilidad → Ver mes a mes_ muestra los **últimos 12 meses**, del más antiguo al más reciente, con pedidos, ingresos, utilidad, comisiones, utilidad neta y la variación de la neta contra el mes anterior (las mismas reglas que la comparación con el periodo anterior: sin porcentajes engañosos, y «Sin datos en el periodo anterior» si el mes anterior no tuvo pedidos).
+
+- **La misma cuenta que Rentabilidad.** `public.profit_monthly` llama a `public.profit_report` una vez por mes y devuelve cada resultado tal cual: para el mismo rango, los números son idénticos.
+- **Zona horaria de la tienda.** Los meses se cortan a la medianoche local: un pedido pagado a las 23:30 del último día del mes cuenta en ese mes aunque en UTC ya sea el siguiente.
+- **Mes en curso.** Va del día 1 a **hoy** (no al fin de mes), se marca «(en curso)» y la página dice cuántos días lleva. Compararlo con un mes completo favorece al mes anterior hasta que termine.
+- **Base de pedidos completos.** La utilidad neta de cada mes solo suma pedidos con todos sus costos capturados; si algún mes tiene pedidos incompletos, la página lo avisa.
+- Las barras repiten la columna «Utilidad neta»; una pérdida lleva «−» y la palabra «pérdida», no solo otro color.
+- Mismos permisos e interruptor que _Rentabilidad_ (`analytics.read`, `products.cost.read` y `profit_report`). No hay descarga en CSV mensual.
 
 ## Nunca se inventan datos
 

@@ -91,13 +91,14 @@ export function buildProfitAlerts(
   const href = `${base}/rentabilidad?rango=30`;
   const linkLabel = "Ver rentabilidad de los últimos 30 días";
   const alerts: StoreAlert[] = [];
+  // MM-016 A.2: la base solo marca «negative» con al menos 3 pedidos completos.
   if (profit.negative) {
     alerts.push({
       key: "utilidad_negativa",
       level: "alta",
       count: null,
       title: "Utilidad neta negativa",
-      description: `En los últimos 30 días tu utilidad neta es de ${formatMoney(profit.net_profit, currency)}: estás perdiendo dinero en ${profit.orders === 1 ? "el pedido" : "los pedidos"} con todos sus costos capturados.`,
+      description: `En los últimos 30 días tu utilidad neta es de ${formatMoney(profit.net_profit, currency)}: estás perdiendo dinero en los ${profit.orders} pedidos con todos sus costos capturados.`,
       action: "Revisa costos, comisiones y envío de los pedidos con pérdida.",
       href,
       linkLabel,
