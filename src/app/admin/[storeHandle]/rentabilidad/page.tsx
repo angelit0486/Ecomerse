@@ -11,6 +11,7 @@ import {
   previousProfitPeriod,
   type ProfitDelta,
 } from "@/lib/profit/compare";
+import { productsAtRiskSchema, type ProductsAtRisk } from "@/lib/profit/dashboard";
 import { profitCsvErrorMessage, profitCsvHref } from "@/lib/profit/export";
 import {
   bpsLabel,
@@ -52,6 +53,7 @@ import {
   ReactivateProductButton,
   SafetyMarginForm,
 } from "./profit-forms";
+import { ProductsAtRiskSection } from "./products-at-risk";
 
 export const metadata: Metadata = { title: "Rentabilidad" };
 
@@ -159,6 +161,20 @@ export default async function ProfitPage({
     }
   }
   const canReactivate = hasPermission(ctx, "products.publish");
+  // MM-015 B2: productos con pérdida o margen bajo del mismo rango. Si falla, la
+  // sección lo dice; el reporte de arriba sigue.
+  let atRisk: ProductsAtRisk | "error";
+  try {
+    atRisk = productsAtRiskSchema.parse(
+      await callRpc(supabase, "profit_products_at_risk", {
+        p_store_id: ctx.store.id,
+        p_from: report.from,
+        p_to: report.to,
+      }),
+    );
+  } catch {
+    atRisk = "error";
+  }
   // MM-009: la utilidad por canal vive en su propia página, solo con su interruptor.
   const byChannel = await panelFlagEnabled(supabase, ctx.store.id, "profit_by_channel");
   // Sin costo completo, el aviso va arriba de las tarjetas y no en la lista gris del final.
@@ -392,6 +408,14 @@ export default async function ProfitPage({
               ))}
             </ul>
           </section>
+
+          <ProductsAtRiskSection
+            data={atRisk}
+            money={m}
+            productHref={
+              hasPermission(ctx, "products.read") ? (id) => `${base}/productos/${id}` : null
+            }
+          />
 
           <section aria-labelledby="por-producto" className="space-y-2">
             <h2 id="por-producto" className="font-semibold">

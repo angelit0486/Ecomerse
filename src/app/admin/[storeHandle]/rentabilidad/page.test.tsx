@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   safetyFlag: false,
   realFeesFlag: false,
   channelFlag: false,
+  // MM-015 B2: productos con pérdida o margen bajo (un Error simula el fallo).
+  atRisk: null as unknown,
+  atRiskCalls: [] as unknown[],
   permissions: new Set<string>(),
 }));
 
@@ -47,6 +50,11 @@ vi.mock("@/server/db/rpc", () => ({
     fn: string,
     args: { p_from?: string | null; p_to?: string | null },
   ) => {
+    if (fn === "profit_products_at_risk") {
+      mocks.atRiskCalls.push(args);
+      if (mocks.atRisk instanceof Error) throw mocks.atRisk;
+      return mocks.atRisk;
+    }
     if (fn === "profit_report" && args?.p_from) {
       mocks.previousCalls.push(args);
       if (mocks.previous === undefined) throw new Error("sin periodo anterior en la prueba");
@@ -137,6 +145,16 @@ beforeEach(() => {
   mocks.safetyFlag = false;
   mocks.realFeesFlag = false;
   mocks.channelFlag = false;
+  mocks.atRisk = {
+    from: "2026-01-30",
+    to: "2026-02-28",
+    low_margin_bps: 1000,
+    products: [],
+    products_at_risk: 0,
+    products_without_cost: 0,
+    without_cost: [],
+  };
+  mocks.atRiskCalls = [];
 });
 afterEach(cleanup);
 
@@ -560,5 +578,71 @@ describe("Comparación con el periodo anterior (MM-014 B1)", () => {
     await renderPage(base);
     expect(screen.getByText("No se pudo cargar el periodo anterior para comparar.")).toBeTruthy();
     expect(card("Utilidad").textContent).not.toContain("vs. periodo anterior");
+  });
+});
+
+describe("Productos con pérdida o margen bajo (MM-015 B2)", () => {
+  const atRisk = {
+    from: "2026-01-30",
+    to: "2026-02-28",
+    low_margin_bps: 1000,
+    products: [
+      {
+        product_id: "p-perdida",
+        title: "Perdida",
+        units: 3,
+        revenue: 30000,
+        cost: 36000,
+        profit: -6000,
+        margin_bps: -2000,
+      },
+      {
+        product_id: "p-justo",
+        title: "Justo",
+        units: 1,
+        revenue: 10000,
+        cost: 9500,
+        profit: 500,
+        margin_bps: 500,
+      },
+    ],
+    products_at_risk: 2,
+    products_without_cost: 1,
+    without_cost: [{ product_id: "p-sincosto", title: "Sincosto", units: 1 }],
+  };
+  const section = () =>
+    screen.getByRole("heading", { name: "Productos con pérdida o margen bajo" }).parentElement!;
+
+  it("pide el mismo rango del reporte y lista la pérdida primero con su ficha", async () => {
+    mocks.atRisk = atRisk;
+    await renderPage(base);
+    expect(mocks.atRiskCalls).toEqual([
+      expect.objectContaining({ p_from: base.from, p_to: base.to }),
+    ]);
+    const rows = within(section()).getAllByRole("row").slice(1);
+    expect(rows[0]!.textContent).toContain("Perdida");
+    expect(rows[0]!.textContent).toContain("−20 %");
+    expect(rows[1]!.textContent).toContain("5 %");
+    expect(within(section()).getByRole("link", { name: "Perdida" }).getAttribute("href")).toBe(
+      "/admin/tienda/productos/p-perdida",
+    );
+    expect(within(section()).getByText("1 producto sin costo capturado")).toBeTruthy();
+    expect(within(section()).getByRole("link", { name: "Sincosto" }).getAttribute("href")).toBe(
+      "/admin/tienda/productos/p-sincosto",
+    );
+  });
+
+  it("sin productos en riesgo lo dice", async () => {
+    await renderPage(base);
+    expect(within(section()).getByText(/Ningún producto con costo capturado/)).toBeTruthy();
+  });
+
+  it("si la lectura falla, la sección lo dice y el reporte sigue", async () => {
+    mocks.atRisk = new Error("falla");
+    await renderPage(base);
+    expect(within(section()).getByRole("status").textContent).toContain(
+      "No pudimos revisar qué productos pierden dinero.",
+    );
+    expect(card("Utilidad")).not.toBeNull();
   });
 });

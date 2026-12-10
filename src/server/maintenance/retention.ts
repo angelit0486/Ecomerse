@@ -87,9 +87,19 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
   };
 
   const run: JobHandler = async (_job, { log, deadline }) => {
-    // MM-013 A.3: como el de purge_retention, ningún bucle empieza un segundo lote
-    // que no cabe antes del fin de la ejecución (el primero siempre corre).
-    const outOfTime = () => Date.now() > deadline - DEADLINE_MARGIN_MS;
+    // MM-013 A.3 / MM-015 A.4: antes de cada lote se revisa el plazo, salvo el
+    // primero de toda la corrida (así siempre se avanza algo). Una tarea que ya no
+    // cabe no empieza: lo que quede lo toma la corrida siguiente. El margen
+    // (DEADLINE_MARGIN_MS) cubre un lote: cada función trabaja por lotes acotados
+    // (1,000 entregas, 500 tiendas o entregas, o un lote de purge_retention).
+    let anyBatch = false;
+    const outOfTime = () => {
+      if (!anyBatch) {
+        anyBatch = true;
+        return false;
+      }
+      return Date.now() > deadline - DEADLINE_MARGIN_MS;
+    };
     const total = { jobs: 0, import_jobs: 0, import_rows: 0, notifications: 0, carts: 0 };
     let batches = 0;
     let more = true;
@@ -97,7 +107,7 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
     const retention = await task(log, "data.retention", async () => {
       try {
         while (more && batches < MAX_RETENTION_BATCHES) {
-          if (batches > 0 && outOfTime()) break;
+          if (outOfTime()) break;
           const [row] = await deps.db<{ r: unknown }[]>`select system.purge_retention() as r`;
           const result = resultSchema.parse(row?.r);
           for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += result[key];
@@ -117,7 +127,7 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
     let purged = 0;
     const hooks = await task(log, "webhooks.purge", async () => {
       for (let i = 0; i < MAX_WEBHOOK_PURGE_BATCHES; i += 1) {
-        if (i > 0 && outOfTime()) return { count: purged, skipped: 1 };
+        if (outOfTime()) return { count: purged, skipped: 1 };
         const [r] = await deps.db<{ n: number }[]>`select system.purge_webhook_deliveries() as n`;
         const n = r?.n ?? 0;
         purged += n;
@@ -132,7 +142,7 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
     let planOff = 0;
     const plans = await task(log, "plan_features.reconcile", async () => {
       for (let i = 0; i < MAX_PLAN_RECONCILE_BATCHES; i += 1) {
-        if (i > 0 && outOfTime()) return { count: planOff, skipped: 1 };
+        if (outOfTime()) return { count: planOff, skipped: 1 };
         const [r] = await deps.db<{ n: number }[]>`
           select system.reconcile_plan_features(${PLAN_RECONCILE_BATCH}) as n`;
         const n = r?.n ?? 0;
@@ -149,7 +159,7 @@ export function createRetentionHandlers(deps: { db: Sql }): Array<[string, JobHa
     let resumed = 0;
     const resume = await task(log, "webhooks.resume", async () => {
       for (let i = 0; i < MAX_WEBHOOK_RESUME_BATCHES; i += 1) {
-        if (i > 0 && outOfTime()) return { count: resumed, skipped: 1 };
+        if (outOfTime()) return { count: resumed, skipped: 1 };
         const [r] = await deps.db<{ n: number }[]>`
           select system.webhook_deliveries_resume(${WEBHOOK_RESUME_BATCH}) as n`;
         const n = r?.n ?? 0;

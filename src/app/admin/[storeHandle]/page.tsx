@@ -16,6 +16,13 @@ import {
   type CardState,
 } from "@/lib/dashboard/home-insights";
 import { formatMoney } from "@/lib/money/format";
+import {
+  compareProfit,
+  INCOMPLETE_COMPARE_NOTE,
+  NO_COMPARE_RANGE_NOTE,
+  previousProfitPeriod,
+} from "@/lib/profit/compare";
+import { dashboardProfitSchema, type DashboardProfit } from "@/lib/profit/dashboard";
 import { addDays } from "@/lib/time/zoned-day";
 import { buildStoreAlerts, storeAlertsSchema, type StoreAlert } from "@/lib/store-alerts/alerts";
 import { hasPermission } from "@/server/auth/context";
@@ -32,6 +39,7 @@ import { launchProgress, launchSteps } from "@/lib/onboarding/launch-steps";
 import { loadLaunchInput } from "@/server/onboarding/launch-guide";
 
 import { launchCopy, needsAttentionText, pendingPaymentText, QUEUE_OK_TEXT } from "./home-state";
+import { ProfitHomeCard, type ProfitHomeData } from "./profit-home-card";
 import { StoreAlertsPanel } from "./store-alerts-panel";
 
 type Props = {
@@ -271,6 +279,22 @@ export default async function StoreHomePage({ params, searchParams }: Props) {
       </span>
     );
   };
+
+  // MM-015 B1: utilidad neta del mismo periodo, con los mismos permisos e
+  // interruptor que Rentabilidad. Sin ellos la tarjeta no aparece; si falla,
+  // muestra su error y el resto de Inicio sigue.
+  let profitState: CardState<ProfitHomeData> = CARD_OFF;
+  if (canAnalytics && hasPermission(ctx, "products.cost.read")) {
+    const enabled = await loadCard("profit_flag", storeId, () =>
+      panelFlagEnabled(db, storeId, "profit_report"),
+    );
+    if (enabled.status !== "ok") profitState = enabled;
+    else if (enabled.data) {
+      profitState = await loadCard("profit", storeId, () =>
+        loadProfitHome(db, storeId, period, RANGES[rangeKey]!.days, m),
+      );
+    }
+  }
 
   // Estado del sistema (plan del panel, A2): configuración que falta y trabajo en cola.
   const canManage = hasPermission(ctx, "store.update");
@@ -779,6 +803,13 @@ export default async function StoreHomePage({ params, searchParams }: Props) {
         </section>
       ) : null}
 
+      <ProfitHomeCard
+        state={profitState}
+        money={m}
+        reportHref={`${base}/rentabilidad?rango=${rangeKey}`}
+        retryHref={retryHref}
+      />
+
       {canAnalytics ? (
         <div className="grid gap-6 md:grid-cols-2">
           {visitsState.status !== "forbidden" ? (
@@ -890,6 +921,58 @@ const shortDay = (iso: string) =>
  * parte compró. Antes de que existiera el conteo no hay datos: se dice desde
  * cuándo se cuenta en lugar de mostrar un cero engañoso.
  */
+/**
+ * Utilidad neta del periodo de Inicio y su comparación (MM-015 B1). Sin periodo
+ * de ventas (si esa tarjeta falló) se calcula el mismo rango desde «hoy» de la
+ * tienda, como hace la tarjeta de ventas.
+ */
+async function loadProfitHome(
+  db: SupabaseClient,
+  storeId: string,
+  period: { from: string; to: string } | null,
+  days: number,
+  money: (cents: number) => string,
+): Promise<ProfitHomeData> {
+  const read = async (from: string | null, to: string | null): Promise<DashboardProfit> =>
+    dashboardProfitSchema.parse(
+      await callRpc<unknown>(db, "dashboard_profit", {
+        p_store_id: storeId,
+        p_from: from,
+        p_to: to,
+      }),
+    );
+  let current: DashboardProfit;
+  if (period) current = await read(period.from, period.to);
+  else {
+    const today = await read(null, null);
+    current = days === 30 ? today : await read(addDays(today.to, -(days - 1)), today.to);
+  }
+  const prevRange = previousProfitPeriod(current);
+  if (!prevRange) {
+    return { current, delta: null, compareNote: NO_COMPARE_RANGE_NOTE, incompleteNote: null };
+  }
+  let previous: DashboardProfit;
+  try {
+    previous = await read(prevRange.from, prevRange.to);
+  } catch {
+    // La cifra del periodo sí se muestra; solo la comparación se explica.
+    return {
+      current,
+      delta: null,
+      compareNote: "No se pudo cargar el periodo anterior para comparar.",
+      incompleteNote: null,
+    };
+  }
+  return {
+    current,
+    // Igual que la tarjeta de Rentabilidad: sin pedidos antes, no hay comparación.
+    delta: compareProfit(current.net_profit, previous.net_profit, previous.orders, money),
+    compareNote: null,
+    incompleteNote:
+      current.orders_excluded > 0 || previous.orders_excluded > 0 ? INCOMPLETE_COMPARE_NOTE : null,
+  };
+}
+
 function VisitsCard({ visits, paidOrders }: { visits: Visits; paidOrders: number | null }) {
   if (visits.counting_since === null) {
     return (

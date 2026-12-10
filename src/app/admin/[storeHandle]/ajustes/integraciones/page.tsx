@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import {
   DELIVERY_STATUS_LABELS,
   WEBHOOK_EVENT_OPTIONS,
+  deliveryHold,
   stuckPending,
 } from "@/lib/integrations/validate";
 import { hasPermission } from "@/server/auth/context";
@@ -68,6 +69,21 @@ export default async function IntegrationsPage({ params }: Props) {
   if (keys.error) throw keys.error;
   if (endpoints.error) throw endpoints.error;
   if (deliveries.error) throw deliveries.error;
+
+  // MM-015 A.3: de las pendientes vencidas, cuáles tienen job esperando al
+  // ejecutor («En cola») y cuáles no («Detenida»).
+  const overdue = (deliveries.data ?? [])
+    .filter((d) => stuckPending(d.status as string, d.next_attempt_at as string))
+    .map((d) => d.id as string);
+  const queuedIds = new Set<string>();
+  if (overdue.length > 0) {
+    const queued = await supabase.rpc("webhook_deliveries_queued", {
+      p_store_id: ctx.store.id,
+      p_ids: overdue,
+    });
+    if (queued.error) throw queued.error;
+    for (const id of (queued.data ?? []) as string[]) queuedIds.add(id);
+  }
 
   const webhooksReady = webhookSealKey() !== null;
   const endpointUrl = new Map((endpoints.data ?? []).map((e) => [e.id as string, e.url as string]));
@@ -213,11 +229,16 @@ export default async function IntegrationsPage({ params }: Props) {
                 </thead>
                 <tbody>
                   {(deliveries.data ?? []).map((d) => {
-                    // MM-013 A.1: una pendiente vencida hace más de 15 min está detenida
-                    // (sin job). La reencola el ajuste diario o reactivar el destino; el
+                    // MM-013 A.1 / MM-015 A.3: una pendiente vencida hace más de 15 min sin
+                    // job está detenida. La reencola el ajuste diario o reactivar el destino; el
                     // reintento manual solo se ofrece con el destino activo (esta página
                     // solo existe con `public_api` encendido).
-                    const stalled = stuckPending(d.status as string, d.next_attempt_at as string);
+                    const hold = deliveryHold(
+                      d.status as string,
+                      d.next_attempt_at as string,
+                      queuedIds.has(d.id as string),
+                    );
+                    const stalled = hold === "stalled";
                     const active = endpointActive.get(d.endpoint_id as string) === true;
                     return (
                       <tr key={d.id as string} className="border-b border-border">
@@ -238,6 +259,10 @@ export default async function IntegrationsPage({ params }: Props) {
                             <span className="block text-fg-muted">
                               Detenida: se reintentará al reactivar los webhooks o en el ajuste
                               diario.
+                            </span>
+                          ) : hold === "queued" ? (
+                            <span className="block text-fg-muted">
+                              En cola: se enviará en la próxima corrida de tareas.
                             </span>
                           ) : null}
                         </td>

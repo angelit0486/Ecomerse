@@ -253,6 +253,6 @@ select ok((select count(*) = 1 and bool_and(coalesce(after::text, '') || coalesc
              from audit.audit_logs where action = 'webhook_endpoint.secret_rotated'),
           'auditado una vez, sin el secreto');
 
-select is(public.app_schema_version(), '20261218000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261219000100', 'versión del esquema');
 select * from finish();
 rollback;

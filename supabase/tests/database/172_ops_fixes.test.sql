@@ -25,7 +25,7 @@ delete from system.jobs;
 delete from system.ops_heartbeats;
 
 -- ------------------------------------------------ 1. Esquema
-select is(public.app_schema_version(), '20261218000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261219000100', 'versión del esquema');
 select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid = 'system.ops_meta'::regclass),
           'ops_meta: RLS habilitado y forzado');
 select ok(not has_table_privilege('anon', 'system.ops_meta', 'select')

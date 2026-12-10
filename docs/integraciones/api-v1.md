@@ -146,7 +146,8 @@ En _Ajustes → Integraciones_, «Rotar secreto» genera uno nuevo y lo muestra 
 - **Reintentos:** después de 1 min, 5 min, 30 min, 2 h y 6 h. Al sexto fallo la entrega queda `dead`.
 - Desde el panel se puede reintentar a mano una entrega `failed` o `dead`, y también una `pending` que lleve más de 15 minutos vencida, siempre que su destino esté activo.
 - **Sin `PAYMENT_CREDENTIALS_KEY`:** la entrega no se toma ni gasta intentos; se reprograma cada 15 minutos hasta que la variable exista.
-- **Destino pausado o webhooks apagados:** la entrega no se reprograma y queda «Detenida». Vuelve a la cola, una sola vez y sin perder sus intentos, al reactivar el destino o en el ajuste diario de mantenimiento (si los webhooks de la tienda están encendidos).
+- **Destino pausado o webhooks apagados:** la entrega no se reprograma y queda «Detenida». Vuelve a la cola, una sola vez y sin perder sus intentos, al reactivar el destino, al volver a encender la API pública en _Ajustes → Funciones_ (MM-015) o en el ajuste diario de mantenimiento (si los webhooks de la tienda están encendidos).
+- **«Detenida» o «En cola»:** el panel dice «Detenida» solo si la entrega vencida no tiene ningún trabajo de entrega esperando; si ya tiene uno en cola o en curso, dice «En cola: se enviará en la próxima corrida de tareas» y no ofrece el reintento manual.
 - **Retención:** las entregas `delivered` y `dead` de más de 90 días se borran en la limpieza diaria (ADR-060). Las `pending` y `failed` nunca se borran por antigüedad.
 
 Protección SSRF:

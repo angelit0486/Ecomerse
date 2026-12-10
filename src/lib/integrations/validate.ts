@@ -111,3 +111,18 @@ export function stuckPending(
   if (status !== "pending" || !nextAttemptAt) return false;
   return new Date(nextAttemptAt).getTime() < now - 15 * 60_000;
 }
+
+/**
+ * MM-015 A.3: una pendiente vencida solo está «Detenida» si no tiene un job de
+ * entrega esperando al ejecutor; si lo tiene, está «En cola». `queued` viene de
+ * `public.webhook_deliveries_queued`.
+ */
+export function deliveryHold(
+  status: string,
+  nextAttemptAt: string | null,
+  queued: boolean,
+  now: number = Date.now(),
+): "stalled" | "queued" | null {
+  if (!stuckPending(status, nextAttemptAt, now)) return null;
+  return queued ? "queued" : "stalled";
+}

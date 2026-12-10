@@ -30,6 +30,27 @@ Medido a 390 px: estado de un renglón 37–41 px; estado de dos renglones 61 px
 
 **`tests/integration/import-5k.test.ts` (vista previa de 5,000 filas, límite de 5 s).** Falló en una de las dos corridas de CI de #51 (7,481 ms) y pasó en la otra y al relanzarla. **Arreglado en MM-013:** el tiempo se mide dentro de la base con `clock_timestamp()` antes y después de `import_preview_changes`, sin contar la conexión, el cambio de rol ni el viaje de red. El límite de 5 s no cambió. Si vuelve a fallar con esta medición, el problema es de la función y no del runner.
 
+**Seguimiento en MM-015 A.5.** En #53 (`195140b`) volvió a fallar en una de las dos corridas (8,771 ms) aun con `clock_timestamp()`: el `select clock_timestamp()` previo era otra sentencia, así que la medida seguía incluyendo un viaje de red y la espera del runner entre las dos sentencias. Ahora se toma el «Execution Time» de `explain (analyze, timing off)` de la misma llamada a `import_preview_changes`: solo cuenta lo que la función tarda dentro de la base. El límite de 5 s no cambió. En local la función tarda unos 200 ms con o sin `ANALYZE`; no se pudo reproducir la lentitud del runner.
+
+**Sigue abierto (MM-015).** El único relanzamiento de #53 (`195140b`) volvió a fallar: 10,072 ms medidos ya **dentro** de la base con `clock_timestamp()`. Así que la lentitud es de la función en el runner, no de la red. Lo que se sabe:
+
+- Es bimodal: cuando falla tarda 7.5–10 s; cuando pasa, unos 200 ms. Apunta a un cambio de plan, no a una lentitud pareja del runner.
+- JIT no lo explica solo. Las consultas internas (`app.import_find_variant`, 5,000 llamadas) cuestan menos de 100 y nunca se compilan. Si la consulta principal cruza el umbral (100,000), en local le suma unos 460 ms (211 → 670 ms), no 10 s.
+- Forzar JIT en todas las consultas (`jit_above_cost = 0`) la lleva a más de 120 s, pero eso no pasa con la configuración por defecto.
+- Las 5,000 llamadas a `app.import_find_variant` (una consulta por variante, sin `store_id` en el filtro) son el punto débil: cualquier mal plan se multiplica por 5,000.
+
+**Propuesta (misión propia, con migración):** reemplazar la búsqueda fila por fila en `import_preview_changes` por un `join` único contra `product_variants` por `(store_id, product_id, sku)`, y dejar `app.import_find_variant` solo para las filas sin SKU. Mientras tanto la prueba sigue con su límite de 5 s, sin cambios.
+
 **`tests/e2e/theme-personality.spec.ts:46` («apagado sin pestaña; encendido, la dueña elige, publica y la tienda cambia»).** Se reportó como inestable en la verificación de MM-011, pero no hay un rastro de la falla en las corridas a las que esta misión tiene acceso, y en las corridas locales completas de MM-012 y MM-013 pasó siempre. **No se cambió:** sin el rastro no se puede saber qué paso tarda (la navegación, la revalidación tras publicar o la lectura de los atributos `data-*`), y envolver todo en `expect.poll` sin saberlo podría ocultar un error real. Cuando vuelva a fallar en CI, guarda el rastro (`--trace on` solo para esa prueba) y anota aquí el paso. El umbral y la prueba siguen intactos.
 
 **`tests/e2e/import-publish.spec.ts:32` («Publicado: sí» publica los que cumplen).** Falló en la corrida `pull_request` de #52 (`affe1bc`): el aviso «Publicación» no apareció en los 90 s de `toPass`. La otra corrida del mismo commit pasó, igual que el único reintento, y en corridas de MM-005 ya había fallado igual. **Causa:** la prueba llamaba a `runJobs()` en cada intento y después recargaba con solo 3 s para ver el texto. El ejecutor atiende la cola **compartida** con el resto de la suite (un job por reclamo, hasta 45 s por pasada), así que con atraso en la cola los 90 s alcanzaban para dos intentos, y cada uno terminaba con una recarga de 3 s. **Arreglado en MM-014 A.7:** la prueba espera el estado en la base (los trabajos de **esta** tienda terminados y la taza publicada), corre el ejecutor solo mientras a esta tienda le quedan trabajos y revisa la pantalla una vez al final. El plazo total sigue siendo de 90 s y las aserciones no cambiaron.
+
+## Prueba 19 de `29_payments_expiry` (MM-013, diagnosticada en MM-015 A.1)
+
+**Síntoma.** En las dos corridas de CI de `17855d4` (#53), «con un intento abierto se devuelve el mismo» dio `have: false, want: true`. El archivo era idéntico en `mm-011`, `mm-012` y `mm-013`, y pasó en las tres corridas de `mm-012`.
+
+**Causa.** La prueba crea el pago fallido y el reintento abierto **en la misma transacción**, así que los dos tienen el mismo `created_at` (`now()` es fijo dentro de una transacción). `storefront.retry_payment` toma «el último intento» con `order by created_at desc limit 1`: con el empate, PostgreSQL puede devolver cualquiera de los dos, y si devuelve el fallido responde `replayed: false`. Cambios de plan (estadísticas, otras filas en la tabla) bastan para voltear el orden, por eso dependía de la rama.
+
+**No es una regresión.** El código de pagos no cambió, y en producción cada intento es su propia transacción con su propio `created_at`: no hay empates.
+
+**Arreglo (#53, `195140b`, incluido en MM-014 y MM-015).** La prueba fecha el pago fallido un segundo antes. `retry_payment` y la regla que comprueba la prueba no cambiaron.

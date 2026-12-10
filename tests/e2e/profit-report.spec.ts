@@ -408,3 +408,94 @@ test("compara con el periodo anterior y avisa en Inicio cuando la utilidad cae (
   await page.goto(`/admin/${tenant.handle}`);
   await expect(page.getByText("Utilidad neta a la baja")).toHaveCount(0);
 });
+
+test("Inicio muestra la utilidad neta solo con Rentabilidad y Rentabilidad señala productos con pérdida (MM-015)", async ({
+  page,
+}) => {
+  const email = `utilidad-inicio-${run}@example.test`;
+  const userId = await createAuthUser(email);
+  const t = await createTenant(`ui${run}`, userId);
+  await grantPlanFeatures(t.storeId);
+  await admin`update public.stores set status = 'active', launched_at = now(), tax_rate_bps = 0
+               where id = ${t.storeId}`;
+  const variant = async (slug: string, title: string, cost: number | null) => {
+    const [p] = await admin<{ id: string }[]>`
+      insert into public.products (store_id, title, slug, status, published_at)
+      values (${t.storeId}, ${title}, ${slug}, 'active', now()) returning id`;
+    const [v] = await admin<{ id: string }[]>`
+      insert into public.product_variants (store_id, product_id, sku, price, option_signature)
+      values (${t.storeId}, ${p!.id}, ${`${slug}-${run}`}, 10000, '') returning id`;
+    if (cost !== null) {
+      await admin`insert into public.variant_costs (store_id, variant_id, cost)
+                  values (${t.storeId}, ${v!.id}, ${cost})`;
+    }
+    return { productId: p!.id, variantId: v!.id, title };
+  };
+  // Un pedido pagado hoy, sin envío, de $100.00.
+  const sell = async (item: { productId: string; variantId: string; title: string }) => {
+    await admin.begin(async (sql) => {
+      const [o] = await sql<{ id: string }[]>`
+        insert into public.orders (store_id, number, display_number, checkout_idempotency_key, email,
+                                   customer_name, requires_shipping, currency, prices_include_tax,
+                                   tax_rate_bps, tax_applies_to_shipping, subtotal, total)
+        select ${t.storeId}, n, '#' || n, ${`e2e-${randomBytes(8).toString("hex")}`},
+               ${`cliente-${run}@example.test`}, 'Cliente', false, 'MXN', false, 0, false, 10000, 10000
+          from (select coalesce(max(o.number), 1000) + 1 as n from public.orders o
+                 where o.store_id = ${t.storeId}) x
+        returning id`;
+      await sql`
+        insert into public.order_items (store_id, order_id, variant_id, product_id, product_title,
+                                        product_type, requires_shipping, unit_price, quantity,
+                                        discount_allocation, tax_amount, line_total)
+        values (${t.storeId}, ${o!.id}, ${item.variantId}, ${item.productId}, ${item.title}, 'physical',
+                false, 10000, 1, 0, 0, 10000)`;
+      await sql`set local session_replication_role = replica`;
+      await sql`update public.orders set paid_total = 10000, status = 'open', payment_status = 'paid',
+                       source = 'storefront', paid_at = now() - interval '1 hour'
+                 where id = ${o!.id}`;
+    });
+  };
+  const perdida = await variant("perdida", "Lámpara con pérdida", 12000);
+  const sinCosto = await variant("sincosto", "Cojín sin costo", null);
+  await sell(perdida);
+  await sell(sinCosto);
+
+  await loginNewStaff(page, email);
+  const base = `/admin/${t.handle}`;
+  const utilidad = page.getByRole("region", { name: "Utilidad neta" });
+
+  // Rentabilidad apagada: Inicio no muestra la tarjeta.
+  await page.goto(base);
+  await expect(page.getByRole("heading", { name: "Ventas · ", exact: false })).toBeVisible();
+  await expect(utilidad).toHaveCount(0);
+
+  await admin`
+    insert into public.feature_flag_overrides (flag_key, scope, scope_id, enabled, reason)
+    values ('profit_report', 'store', ${t.storeId}, true, app.store_toggle_reason())
+    on conflict (flag_key, scope, scope_id) do update set enabled = true`;
+
+  // Encendida: la misma utilidad neta que Rentabilidad (−$20.00: $100 − $120 de costo).
+  await page.goto(base);
+  await expect(utilidad.getByTestId("profit-value")).toContainText("20.00");
+  await expect(utilidad).toContainText("De 1 pedido con todos sus costos.");
+  await expect(utilidad).toContainText("1 pedido queda fuera: le falta algún costo.");
+  await expectNoSeriousA11yViolations(page);
+  await utilidad.getByRole("link", { name: "Ver rentabilidad" }).click();
+  await expect(page).toHaveURL(new RegExp(`${base}/rentabilidad\\?rango=30$`));
+
+  const riesgo = page.getByRole("region", { name: "Productos con pérdida o margen bajo" });
+  const row = riesgo.getByRole("row").filter({ hasText: "Lámpara con pérdida" });
+  await expect(row).toContainText("−20 %");
+  await expect(riesgo).toContainText("1 producto sin costo capturado");
+  await expect(riesgo.getByRole("link", { name: "Cojín sin costo" })).toHaveAttribute(
+    "href",
+    `${base}/productos/${sinCosto.productId}`,
+  );
+  await expectNoSeriousA11yViolations(page);
+  await row.getByRole("link", { name: "Lámpara con pérdida" }).click();
+  await expect(page).toHaveURL(new RegExp(`${base}/productos/${perdida.productId}$`));
+
+  // La otra tienda no ve la tarjeta de esta.
+  await page.goto(`/admin/${tenant.handle}`);
+  await expect(page.getByText("Lámpara con pérdida")).toHaveCount(0);
+});

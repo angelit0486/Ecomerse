@@ -89,6 +89,21 @@ Con _Rentabilidad_ y _Salud de tu tienda_ encendidas, **«Qué atender hoy»** e
 - **Sin correos ni mensajes:** solo se muestran en el panel.
 - Los umbrales (30 días, 30 %, 5 pedidos) son constantes en `public.store_alerts` (`20261218000200_profit_alerts.sql`); el propietario puede pedir ajustarlos. Pruebas en `supabase/tests/database/173_profit_alerts.test.sql`.
 
+## Utilidad neta en Inicio (MM-015)
+
+- Inicio muestra la tarjeta **«Utilidad neta»** del mismo periodo que las ventas (7, 30 o 90 días), con la misma cuenta que _Rentabilidad_ (`public.dashboard_profit`, sobre `app.profit_order_rows`): para el mismo rango da exactamente el mismo número.
+- Trae la comparación con el periodo anterior (las mismas reglas que _Rentabilidad_), cuántos pedidos entran, cuántos quedan fuera por costos incompletos y si la comisión restada es real, estimada o una mezcla.
+- «Ver rentabilidad» abre _Rentabilidad_ con el mismo rango.
+- Solo aparece con _Rentabilidad_ encendida y para quien puede ver analítica y costos. Si la lectura falla, la tarjeta dice que no se pudo cargar y el resto de Inicio sigue.
+
+## Productos con pérdida o margen bajo (MM-015)
+
+- En _Rentabilidad_, la sección **«Productos con pérdida o margen bajo»** lista los productos vendidos en el periodo cuya utilidad de producto (ingresos − costo) es negativa o cuyo margen es **menor a 10 %**.
+- Se ordenan por utilidad, de la más negativa a la mayor; se muestran hasta 20, con enlace a la ficha de cada producto.
+- La utilidad aquí es **de producto**: no resta comisiones ni envío (esos se reparten por pedido, no por producto).
+- Un producto entra solo si **todas** sus unidades vendidas tienen costo. Los que no, se cuentan aparte («N productos sin costo capturado») con enlace a su ficha para capturarlo.
+- El umbral de 10 % es la constante `c_low_margin_bps = 1000` de `public.profit_products_at_risk` (`20261219000100_profit_dashboard.sql`); el propietario puede pedir ajustarlo. Pruebas en `supabase/tests/database/174_profit_dashboard.test.sql`.
+
 ## Nunca se inventan datos
 
 - Un pedido con envío y **sin** costo de envío capturado **no entra** en la utilidad neta. Se cuenta aparte y el panel avisa: «Faltan N pedidos sin costo de envío».
@@ -101,4 +116,4 @@ Con _Rentabilidad_ y _Salud de tu tienda_ encendidas, **«Qué atender hoy»** e
 - **Cambiar la comisión o capturar el costo de envío:** además, permiso de ajustes de la tienda (`store.update`).
 - Ninguna tienda ve ni cambia los datos de otra (RLS forzado; pruebas en `supabase/tests/database/159_profit_net.test.sql`).
 
-Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`) `20261213000200_profit_by_channel.sql` `20261217000200_profit_order_rows.sql` (una sola copia del cálculo por pedido y la descarga CSV) y `20261218000200_profit_alerts.sql` (alertas de rentabilidad).
+Detalle técnico: `supabase/migrations/20261209000100_profit_net.sql`, `20261211000100_profit_net_basis.sql` `20261212000200_real_payment_fees.sql` (pruebas en `164_real_payment_fees.test.sql`) `20261213000200_profit_by_channel.sql` `20261217000200_profit_order_rows.sql` (una sola copia del cálculo por pedido y la descarga CSV) `20261218000200_profit_alerts.sql` (alertas de rentabilidad) y `20261219000100_profit_dashboard.sql` (utilidad neta en Inicio y productos con pérdida).
