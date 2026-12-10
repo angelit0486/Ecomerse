@@ -312,6 +312,7 @@ describe("import.commit con 5 000 filas", () => {
     // si se pasa, el mensaje del fallo lleva el plan con búferes y el estado de las
     // estadísticas de las tablas cargadas (CI tardó 8–10 s; en local ~200 ms). El
     // límite de 5 s no cambia.
+    console.info(`[MM-017 A.1] vista previa de 5,000 filas: ${ms.toFixed(1)} ms`);
     const diagnosis = ms < 5000 ? "" : await slowPreviewDiagnosis(ms);
     expect(ms, diagnosis).toBeLessThan(5000);
     expect(before).toMatchObject({
