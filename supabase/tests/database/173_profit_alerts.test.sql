@@ -8,7 +8,7 @@
 --     con costo 2000 → 19000, 5 pedidos; caída de 52.5 % (se informa 52).
 --   * un pedido actual con envío SIN costo capturado y pérdida grande: queda
 --     fuera (nunca inventa) y no cambia los números.
--- La tienda B tiene su propio pedido con pérdida, que A nunca cuenta.
+-- La tienda B tiene sus propios pedidos con pérdida, que A nunca cuenta.
 -- =============================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -114,8 +114,9 @@ select tests.pa_sell(tests.fx('store_a'), 3, tests.fx('v_ok'), 'admin');
 select tests.pa_sell(tests.fx('store_a'), 1, tests.fx('v_perdida'), 'storefront', true);
 -- De hace más de 60 días: fuera de ambos periodos.
 select tests.pa_sell(tests.fx('store_a'), 70, tests.fx('v_perdida'), 'storefront');
--- Otra tienda con pérdida en el periodo actual.
-select tests.pa_sell(tests.fx('store_b'), 2, tests.fx('v_b'), 'storefront');
+-- Otra tienda con pérdida en el periodo actual (MM-016 A.2: 3 pedidos completos,
+-- el mínimo para la alerta de neta negativa).
+select tests.pa_sell(tests.fx('store_b'), 2, tests.fx('v_b'), 'storefront') from generate_series(1, 3);
 
 select tests.login('owner');
 select is(pg_temp.profit(tests.fx('store_a')) - 'from' - 'to',
@@ -151,7 +152,7 @@ select tests.login('owner_b');
 select is(pg_temp.err(format('select public.store_alerts(%L)', tests.fx('store_a'))), 'forbidden',
           'la dueña de B no lee las alertas de A');
 select is(pg_temp.profit(tests.fx('store_b')) - 'from' - 'to',
-          '{"net_profit": -40000, "orders": 1, "previous_net_profit": 0, "previous_orders": 0, "negative": true, "drop": null}'::jsonb,
+          '{"net_profit": -120000, "orders": 3, "previous_net_profit": 0, "previous_orders": 0, "negative": true, "drop": null}'::jsonb,
           'B solo cuenta su pedido: neta negativa');
 select tests.logout();
 
@@ -198,7 +199,7 @@ select is(pg_temp.profit(tests.fx('store_a')), 'null'::jsonb, 'con Rentabilidad 
 select is(public.store_alerts(tests.fx('store_a')) ? 'profit', true, 'la clave existe y vale null');
 select tests.logout();
 
-select is(public.app_schema_version(), '20261219000100', 'versión del esquema');
+select is(public.app_schema_version(), '20261220000200', 'versión del esquema');
 
 select * from finish();
 rollback;
