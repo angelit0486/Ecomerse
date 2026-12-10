@@ -256,18 +256,26 @@ describe("import.commit con 5 000 filas", () => {
         return { c: row!.c, ms: plan!["QUERY PLAN"][0]!["Execution Time"] };
       });
     const preview = async () => (await timedPreview()).c;
-    const slowPreviewDiagnosis = async (importJobId: string, measured: number) => {
+    // MM-017 A.1: el `explain` de `select import_preview_changes(...)` no ve lo de
+    // dentro de la función. Si se pasa del límite, el mensaje trae el plan genérico
+    // de la búsqueda por SKU (la consulta que corre por cada fila del archivo) y el
+    // estado de las estadísticas de las tablas cargadas.
+    const slowPreviewDiagnosis = async (measured: number) => {
       try {
         return await admin.begin(async (sql) => {
-          await sql`select set_config('request.jwt.claims', ${JSON.stringify({
-            sub: ownerId,
-            role: "authenticated",
-            aal: "aal2",
-          })}, true), set_config('role', 'authenticated', true)`;
-          const plan = await sql<{ "QUERY PLAN": string }[]>`
-            explain (analyze, buffers)
-            select public.import_preview_changes(${storeId}, ${importJobId})`;
-          await sql`reset role`;
+          const [sample] = await sql<{ product_id: string }[]>`
+            select pv.product_id from public.product_variants pv
+             where pv.store_id = ${storeId} and pv.sku = 'OK-1'`;
+          await sql`set local plan_cache_mode = force_generic_plan`;
+          // `prepare` lleva sus propios $1/$2: va como texto, con valores leídos de la
+          // base (un uuid y el SKU fijo «OK-1»).
+          await sql.unsafe(`prepare mm17_sku(uuid, text) as
+            select pv.id from public.product_variants pv
+             where pv.product_id = $1 and pv.deleted_at is null and pv.sku = $2 limit 1`);
+          const plan = await sql.unsafe<{ "QUERY PLAN": string }[]>(
+            `explain (analyze, buffers) execute mm17_sku('${sample!.product_id}', 'OK-1')`,
+          );
+          await sql.unsafe("deallocate mm17_sku");
           const stats = await sql<
             {
               relname: string;
@@ -285,7 +293,7 @@ describe("import.commit con 5 000 filas", () => {
              order by relname`;
           return [
             `vista previa: ${measured} ms (límite 5000)`,
-            "explain (analyze, buffers):",
+            "explain (analyze, buffers) de la búsqueda por SKU, plan genérico:",
             ...plan.map((r) => `  ${r["QUERY PLAN"]}`),
             "pg_stat_user_tables (relname n_live_tup n_dead_tup last_analyze last_autoanalyze):",
             ...stats.map(
@@ -304,7 +312,7 @@ describe("import.commit con 5 000 filas", () => {
     // si se pasa, el mensaje del fallo lleva el plan con búferes y el estado de las
     // estadísticas de las tablas cargadas (CI tardó 8–10 s; en local ~200 ms). El
     // límite de 5 s no cambia.
-    const diagnosis = ms < 5000 ? "" : await slowPreviewDiagnosis(job!.id, ms);
+    const diagnosis = ms < 5000 ? "" : await slowPreviewDiagnosis(ms);
     expect(ms, diagnosis).toBeLessThan(5000);
     expect(before).toMatchObject({
       price_changes: ROWS,
