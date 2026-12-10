@@ -160,6 +160,11 @@ export default async function StoreLayout({ children, params }: Props) {
           show: showIntegrations && hasPermission(ctx, "store.update"),
         },
         {
+          href: `${base}/ajustes/estado`,
+          label: "Estado de integraciones",
+          show: hasPermission(ctx, "payments.manage") || hasPermission(ctx, "store.update"),
+        },
+        {
           href: `${base}/ajustes/cumplimiento`,
           label: "Cumplimiento sanitario",
           show: hasPermission(ctx, "store.update") || hasPermission(ctx, "products.update"),

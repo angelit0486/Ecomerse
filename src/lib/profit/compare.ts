@@ -62,13 +62,19 @@ function percentLabel(delta: number, previous: number): { value: number; label: 
  * Variación de un total contra el periodo anterior. `previousOrders` es cuántos
  * pedidos tuvo el anterior: sin pedidos no hay con qué comparar.
  */
+export const DEFAULT_COMPARE_LABEL = "periodo anterior";
+
 export function compareProfit(
   current: number,
   previous: number,
   previousOrders: number,
   money: (cents: number) => string,
+  label: string = DEFAULT_COMPARE_LABEL,
 ): ProfitDelta {
-  if (previousOrders <= 0) return { kind: "no_previous", text: "Sin datos en el periodo anterior" };
+  // Con el rótulo por defecto el texto no cambia («el periodo anterior»); uno
+  // propio ya trae su artículo («los mismos 10 días del mes anterior», MM-017 A.4).
+  const ref = label === DEFAULT_COMPARE_LABEL ? `el ${label}` : label;
+  if (previousOrders <= 0) return { kind: "no_previous", text: `Sin datos en ${ref}` };
   const delta = current - previous;
   const direction = delta > 0 ? "up" : delta < 0 ? "down" : "flat";
   if (direction === "flat") {
@@ -77,7 +83,7 @@ export function compareProfit(
       direction,
       delta,
       percent: null,
-      text: "= igual que el periodo anterior",
+      text: `= igual que ${ref}`,
     };
   }
   if (previous <= 0) {
@@ -87,7 +93,7 @@ export function compareProfit(
       direction,
       delta,
       percent: null,
-      text: `${ARROW[direction]} ${sign}${money(Math.abs(delta))} vs. periodo anterior`,
+      text: `${ARROW[direction]} ${sign}${money(Math.abs(delta))} vs. ${label}`,
     };
   }
   const p = percentLabel(delta, previous);
@@ -96,7 +102,7 @@ export function compareProfit(
     direction,
     delta,
     percent: p.value,
-    text: `${ARROW[direction]} ${p.label} vs. periodo anterior`,
+    text: `${ARROW[direction]} ${p.label} vs. ${label}`,
   };
 }
 

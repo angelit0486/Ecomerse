@@ -228,7 +228,7 @@ select tests.logout();
 
 select ok(not has_function_privilege('authenticated', 'app.profit_range(uuid, date, date)', 'execute'),
           'la función interna de rango no tiene grants');
-select is(public.app_schema_version(), '20261220000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
 
 select * from finish();
 rollback;

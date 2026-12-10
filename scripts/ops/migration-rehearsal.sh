@@ -103,6 +103,9 @@ MANIFEST=(
   # MM-016: alertas de rentabilidad en una lectura y utilidad mes a mes.
   "20261220000100_store_alerts_profit_tuning.sql e934c66d3c4f6410a4fccace1ae80d42766d61ce554b02b7b89c85588cefd118"
   "20261220000200_profit_monthly.sql f42e865fc8a6ba4f38b9f6d0ae016f0cd68943dba9275ba0db9294b8058e94dd"
+  # MM-017: vista previa de importación sin JIT ni llamada por fila, y estado de integraciones.
+  "20261221000100_import_preview_set_based.sql 02a9940284847ffe620a3aec3e67009c5400df11c43966a858987bbf95e12f54"
+  "20261221000200_integrations_status.sql 38dbe82cc5201ea7644e2ed3631d1f52fdd7a9b8a656b2b5100f35d653ffc6a9"
 )
 UP=pruva_cap_upgrade
 FRESH=pruva_cap_fresh
@@ -171,7 +174,7 @@ done
 
 echo "▸ 4. Verificación posterior (las mismas consultas del runbook, §5)"
 check() { [ "$(q -c "$2")" = "$3" ] && ok "$1" || fail "$1 (esperado $3, obtenido $(q -c "$2"))"; }
-check "versión final" "select public.app_schema_version()" "20261220000200"
+check "versión final" "select public.app_schema_version()" "20261221000200"
 check "1209-0100: store_profit_settings y order_shipping_costs con RLS forzado" "select bool_and(relrowsecurity and relforcerowsecurity) from pg_class where oid in ('public.store_profit_settings'::regclass, 'public.order_shipping_costs'::regclass)" "t"
 check "1117-0600 (transferencia): place_order aparta 24 horas con pago manual" "select prosrc ~ 'when v_provider = ''manual'' then 24 \* 60' from pg_proc where oid = 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)'::regprocedure" "t"
 check "1117-0600 (transferencia): place_order sigue solo para storefront_gateway" "select has_function_privilege('storefront_gateway', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('anon', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute') and not has_function_privilege('authenticated', 'storefront.place_order(uuid, text, jsonb, bigint, text, bytea)', 'execute')" "t"

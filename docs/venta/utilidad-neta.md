@@ -111,7 +111,8 @@ _Rentabilidad → Ver mes a mes_ muestra los **últimos 12 meses**, del más ant
 
 - **La misma cuenta que Rentabilidad.** `public.profit_monthly` llama a `public.profit_report` una vez por mes y devuelve cada resultado tal cual: para el mismo rango, los números son idénticos.
 - **Zona horaria de la tienda.** Los meses se cortan a la medianoche local: un pedido pagado a las 23:30 del último día del mes cuenta en ese mes aunque en UTC ya sea el siguiente.
-- **Mes en curso.** Va del día 1 a **hoy** (no al fin de mes), se marca «(en curso)» y la página dice cuántos días lleva. Compararlo con un mes completo favorece al mes anterior hasta que termine.
+- **Mes en curso.** Va del día 1 a **hoy** (no al fin de mes), se marca «(en curso)» y la página dice cuántos días lleva. **Se compara contra los mismos días del mes anterior** (MM-017): si lleva 10 días, contra el 1 al 10 del mes anterior, y la celda dice «vs. los mismos 10 días del mes anterior». Si el mes anterior es más corto (31 → 28), se compara contra el mes anterior completo y el rótulo dice los días que de verdad se compararon. Si esa lectura falla, la celda muestra «—» y la página avisa «No se pudo comparar el mes en curso»; el resto de la tabla se muestra igual.
+- **Meses sin pedidos.** No se comparan («—», nunca «↓ −100 %»); el mes siguiente dice «Sin datos en el periodo anterior».
 - **Base de pedidos completos.** La utilidad neta de cada mes solo suma pedidos con todos sus costos capturados; si algún mes tiene pedidos incompletos, la página lo avisa.
 - Las barras repiten la columna «Utilidad neta»; una pérdida lleva «−» y la palabra «pérdida», no solo otro color.
 - Mismos permisos e interruptor que _Rentabilidad_ (`analytics.read`, `products.cost.read` y `profit_report`). No hay descarga en CSV mensual.

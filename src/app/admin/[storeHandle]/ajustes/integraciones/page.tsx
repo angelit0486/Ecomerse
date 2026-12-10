@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
@@ -9,6 +10,8 @@ import {
 } from "@/lib/integrations/validate";
 import { hasPermission } from "@/server/auth/context";
 import { getStoreContextForPage } from "@/server/auth/store-context-page";
+import { errorFields } from "@/server/observability/errors";
+import { log } from "@/server/observability/logger";
 import { SCOPE_LABELS, isApiScope } from "@/server/public-api/keys";
 import { createSupabaseServerClient } from "@/server/supabase/server";
 import { webhookSealKey } from "@/server/webhooks/secrets";
@@ -76,13 +79,20 @@ export default async function IntegrationsPage({ params }: Props) {
     .filter((d) => stuckPending(d.status as string, d.next_attempt_at as string))
     .map((d) => d.id as string);
   const queuedIds = new Set<string>();
+  // MM-017 A.2: si no se puede comprobar la cola, la página se dibuja igual: las
+  // entregas salen sin «Detenida»/«En cola» y sin reintento de las pendientes.
+  let queuedCheckFailed = false;
   if (overdue.length > 0) {
     const queued = await supabase.rpc("webhook_deliveries_queued", {
       p_store_id: ctx.store.id,
       p_ids: overdue,
     });
-    if (queued.error) throw queued.error;
-    for (const id of (queued.data ?? []) as string[]) queuedIds.add(id);
+    if (queued.error) {
+      queuedCheckFailed = true;
+      log.warn("integrations.queued_check_failed", errorFields(queued.error));
+    } else {
+      for (const id of (queued.data ?? []) as string[]) queuedIds.add(id);
+    }
   }
 
   const webhooksReady = webhookSealKey() !== null;
@@ -100,6 +110,14 @@ export default async function IntegrationsPage({ params }: Props) {
           Conecta herramientas externas con llaves de solo lectura y recibe avisos firmados de tus
           pedidos. Ninguna llave da acceso a tu panel ni puede cambiar datos. Consulta la guía en{" "}
           <code>docs/integraciones/api-v1.md</code>.
+        </p>
+        <p className="text-sm">
+          <Link
+            href={`/admin/${ctx.store.handle}/ajustes/estado`}
+            className="font-medium underline"
+          >
+            Estado de integraciones
+          </Link>
         </p>
       </header>
 
@@ -209,6 +227,12 @@ export default async function IntegrationsPage({ params }: Props) {
         <h2 id="deliveries-h" className="text-lg font-semibold">
           Últimas entregas
         </h2>
+        {queuedCheckFailed ? (
+          <p role="status" className="rounded-md border border-border p-3 text-sm">
+            No se pudo comprobar la cola de envíos: las entregas pendientes se muestran sin su
+            estado de cola. Vuelve a cargar la página en unos minutos.
+          </p>
+        ) : null}
         {(deliveries.data ?? []).length === 0 ? (
           <p className="text-sm">
             Aún no hay entregas. Aparecerán cuando un pedido cambie de estado.
@@ -233,11 +257,13 @@ export default async function IntegrationsPage({ params }: Props) {
                     // job está detenida. La reencola el ajuste diario o reactivar el destino; el
                     // reintento manual solo se ofrece con el destino activo (esta página
                     // solo existe con `public_api` encendido).
-                    const hold = deliveryHold(
-                      d.status as string,
-                      d.next_attempt_at as string,
-                      queuedIds.has(d.id as string),
-                    );
+                    const hold = queuedCheckFailed
+                      ? null
+                      : deliveryHold(
+                          d.status as string,
+                          d.next_attempt_at as string,
+                          queuedIds.has(d.id as string),
+                        );
                     const stalled = hold === "stalled";
                     const active = endpointActive.get(d.endpoint_id as string) === true;
                     return (

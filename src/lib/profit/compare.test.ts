@@ -132,3 +132,22 @@ describe("hasIncompleteCosts", () => {
     expect(hasIncompleteCosts(ok, { ...ok, orders_without_product_cost: 1 })).toBe(true);
   });
 });
+
+describe("MM-017 A.4: rótulo de la comparación", () => {
+  it("sin rótulo, el texto es idéntico al de antes", () => {
+    expect(compareProfit(11200, 10000, 4, m).text).toBe("↑ +12 % vs. periodo anterior");
+    expect(compareProfit(10000, 10000, 2, m).text).toBe("= igual que el periodo anterior");
+    expect(compareProfit(1, 1, 0, m).text).toBe("Sin datos en el periodo anterior");
+    expect(compareProfit(500, 0, 2, m).text).toBe(
+      compareProfit(500, 0, 2, m, "periodo anterior").text,
+    );
+  });
+
+  it("con rótulo propio, en todos los casos", () => {
+    const l = "los mismos 10 días del mes anterior";
+    expect(compareProfit(11200, 10000, 4, m, l).text).toBe(`↑ +12 % vs. ${l}`);
+    expect(compareProfit(10000, 10000, 2, m, l).text).toBe(`= igual que ${l}`);
+    expect(compareProfit(1, 1, 0, m, l).text).toBe(`Sin datos en ${l}`);
+    expect(compareProfit(500, 0, 2, m, l).text).toBe(`↑ +${m(500)} vs. ${l}`);
+  });
+});

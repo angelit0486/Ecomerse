@@ -151,7 +151,7 @@ select is((select (v -> 'net_profit_basis' ->> 'orders')::int from r2), 3, 'base
 select is((select (v ->> 'net_profit_complete')::boolean from r2), false, 'sigue incompleta por W');
 select tests.logout();
 
-select is(public.app_schema_version(), '20261220000200', 'versión del esquema');
+select is(public.app_schema_version(), '20261221000200', 'versión del esquema');
 
 select * from finish();
 rollback;
