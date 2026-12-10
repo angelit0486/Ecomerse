@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { expandLabels, LABEL_PRESETS, MAX_LABELS_MESSAGE, parseCopies, parsePreset } from "./sheet";
+import {
+  expandLabels,
+  LABEL_PRESETS,
+  LABEL_USABLE_MM,
+  MAX_LABELS_MESSAGE,
+  parseCopies,
+  parsePreset,
+} from "./sheet";
 
 const items = [
   { variantId: "v1", barcode: "4006381333931" },
@@ -57,5 +64,21 @@ describe("expandLabels", () => {
   it("rechaza copias fuera de 1–50", () => {
     expect(expandLabels(items, 0).ok).toBe(false);
     expect(expandLabels(items, 51).ok).toBe(false);
+  });
+});
+
+describe("expandLabels con ancho útil (MM-019 A.1)", () => {
+  const long20 = { variantId: "v20", barcode: "ABCDEFGHIJ-123456789" };
+  const long32 = { variantId: "v32", barcode: "A".repeat(32) };
+  it("en el rollo, un código de 20 caracteres va a «demasiado largo»", () => {
+    const r = expandLabels([items[0]!, long20, long32], 1, LABEL_USABLE_MM["rollo-50x25"]);
+    expect(r.ok && r.labels.map((l) => l.variantId)).toEqual(["v1"]);
+    expect(r.tooLong.map((i) => i.variantId)).toEqual(["v20", "v32"]);
+    expect(r.ok && r.labels[0]!.fit?.moduleMm).toBe(0.33);
+  });
+  it("en A4, el de 20 cabe y el de 32 no", () => {
+    const r = expandLabels([long20, long32], 1, LABEL_USABLE_MM["hoja-a4-3x8"]);
+    expect(r.ok && r.labels.map((l) => l.variantId)).toEqual(["v20"]);
+    expect(r.tooLong.map((i) => i.variantId)).toEqual(["v32"]);
   });
 });

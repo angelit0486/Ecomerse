@@ -6,6 +6,7 @@ import {
   code128Symbols,
   CODE128_PATTERNS,
   ean13Bars,
+  labelFit,
 } from "./barcode";
 
 const str = (bars: number[]) => bars.join("");
@@ -85,5 +86,34 @@ describe("barcodeRects", () => {
   });
   it("sin barras da lista vacía", () => {
     expect(barcodeRects([0, 0], 1)).toEqual([]);
+  });
+});
+
+describe("labelFit (MM-019 A.1)", () => {
+  it("EAN-13 cabe en el rollo a 0.33 mm", () => {
+    const fit = labelFit("ean13", "4006381333931", 47);
+    expect(fit?.moduleMm).toBe(0.33);
+    expect(fit?.modules).toBe(95 + 22);
+  });
+  it("Code 128 de 7 caracteres cabe a 0.25 mm", () => {
+    expect(labelFit("code128", "ABC-123", 47)?.moduleMm).toBe(0.25);
+  });
+  it("Code 128 de 14 caracteres cabe reducido en el rollo", () => {
+    const fit = labelFit("code128", "ABCDEFG-123456", 47);
+    expect(fit).not.toBeNull();
+    expect(fit!.moduleMm).toBeLessThan(0.25);
+    expect(fit!.moduleMm).toBeGreaterThanOrEqual(0.19);
+    expect(fit!.widthMm).toBeLessThanOrEqual(47);
+  });
+  it("Code 128 de 20 caracteres no cabe en el rollo pero sí en A4", () => {
+    const code = "ABCDEFGHIJ-123456789";
+    expect(code).toHaveLength(20);
+    expect(labelFit("code128", code, 47)).toBeNull();
+    expect(labelFit("code128", code, 65)?.moduleMm).toBeGreaterThanOrEqual(0.19);
+  });
+  it("Code 128 de 32 caracteres no cabe en ninguno", () => {
+    const code = "A".repeat(32);
+    expect(labelFit("code128", code, 47)).toBeNull();
+    expect(labelFit("code128", code, 65)).toBeNull();
   });
 });

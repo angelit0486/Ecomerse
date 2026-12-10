@@ -13,6 +13,7 @@ import { canonicalUrl } from "@/server/storefront/seo";
 import { createSupabaseServerClient } from "@/server/supabase/server";
 
 import { publicMediaUrl } from "@/server/catalog/queries";
+import { fiveDayPlan } from "@/lib/onboarding/five-day-plan";
 import { launchProgress, launchSteps, type LaunchIssue } from "@/lib/onboarding/launch-steps";
 import { loadLaunchInput } from "@/server/onboarding/launch-guide";
 
@@ -22,6 +23,7 @@ import { TIMEZONES } from "../_shared/timezones";
 import { BrandForm } from "../apariencia/forms";
 import { CopyStructureForm } from "./copy-structure-form";
 import { ProfileForm } from "./forms";
+import { FiveDayPlanView } from "./five-day-plan";
 import { LaunchButton, ManualPaymentForm } from "./launch-forms";
 import { LogoForm, type LogoCandidate } from "./logo-form";
 import { SamplesNotice, TemplateForm } from "./template-form";
@@ -145,6 +147,7 @@ export default async function OnboardingPage({ params }: Props) {
   const settings: ThemeSettings = parsedSettings.success ? parsedSettings.data : {};
   const steps = launchSteps(launchInput);
   const progress = launchProgress(steps);
+  const plan = fiveDayPlan(steps);
   const next = progress.next;
 
   return (
@@ -193,6 +196,7 @@ export default async function OnboardingPage({ params }: Props) {
             </a>
           </section>
         ) : null}
+        <FiveDayPlanView plan={plan} />
         <ol className="grid gap-2 sm:grid-cols-2" aria-label="Pasos de configuración">
           {steps.map((step, i) => {
             const isNext = next?.key === step.key;

@@ -56,3 +56,24 @@ test("Inicio y guía cuentan lo mismo; siguiente paso claro y volver a la guía"
   await page.getByRole("link", { name: "Volver a «Configura tu tienda»" }).click();
   await expect(page.getByRole("heading", { name: "Configura tu tienda" })).toBeVisible();
 });
+
+test("plan de 5 días: tienda nueva, «Hoy toca» el Día 1, igual en Inicio y en la guía (MM-019)", async ({
+  page,
+}) => {
+  // Tienda nueva y usuaria propia: loginNewStaff activa 2FA una sola vez por usuaria.
+  const planEmail = `plan5-${run}@example.test`;
+  const fresh = await createTenant(`p5${run}`, await createAuthUser(planEmail));
+  await loginNewStaff(page, planEmail);
+  await page.goto(`/admin/${fresh.handle}`);
+  await expect(page.getByText(/Hoy toca: Día 1 · Tu marca\./)).toBeVisible();
+
+  await page.goto(`/admin/${fresh.handle}/configuracion`);
+  const plan = page.getByRole("list", { name: "Plan de 5 días" });
+  await expect(plan.locator(":scope > li")).toHaveCount(5);
+  const today = plan.locator("[aria-current=step]");
+  await expect(today).toHaveCount(1);
+  await expect(today).toContainText("Día 1 · Tu marca");
+  await expect(today).toContainText("Hoy toca");
+  await expect(plan.locator(":scope > li").nth(4)).toContainText("Pendiente");
+  await expectNoSeriousA11yViolations(page);
+});

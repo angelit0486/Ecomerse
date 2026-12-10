@@ -38,6 +38,17 @@ describe("lista para publicar", () => {
     });
   });
 
+  it("con día de hoy agrega «Hoy toca» del plan de 5 días (MM-019)", () => {
+    expect(launchCopy(progress(), "Día 2 · Tu catálogo").message).toBe(
+      "Le faltan 2 pasos necesarios para publicar. Llevas 3 de 9 pasos. Hoy toca: Día 2 · Tu catálogo.",
+    );
+  });
+
+  it("sin día de hoy o con error no menciona el plan", () => {
+    expect(launchCopy(progress(), null).message).not.toContain("Hoy toca");
+    expect(launchCopy("error").message).not.toContain("Hoy toca");
+  });
+
   it("cuenta lo mismo que la guía y dice cuál sigue", () => {
     const next = { title: "Pagos" } as LaunchProgress["next"];
     expect(launchCopy(progress({ next }))).toEqual({

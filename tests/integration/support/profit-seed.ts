@@ -68,6 +68,11 @@ export async function seedPaidOrders(
     await sql`insert into public.variant_costs (store_id, variant_id, cost) values (${storeId}, ${v!.id}, 6000)`;
     // Carga masiva de pedidos ya pagados: como en las pgTAP, sin los triggers de
     // transición (los pedidos no pasan por el checkout).
+    // El pedido g cae en el día local `hoy − g % spreadDays` de la tienda, entre las
+    // 00:00 y las 09:59, y nunca en el futuro. Antes se restaban días y minutos a
+    // `now()` en UTC: entre las 00:00 y las ~10:00 UTC (antes del día local de
+    // México) unos 45 pedidos cambiaban de día y `store-alerts-profit` contaba
+    // 1,455 en lugar de 1,500 (corrida push de #59, MM-019).
     await sql`set local session_replication_role = replica`;
     await sql`
       insert into public.orders (id, store_id, number, display_number, checkout_idempotency_key, email,
@@ -76,9 +81,11 @@ export async function seedPaidOrders(
                                  paid_at, status, payment_status, source)
       select app.uuid_v7(), ${storeId}, 1000 + g, '#' || (1000 + g), 'tiempo-' || g || '-' || gen_random_uuid(),
              'cliente@profit.test', 'Prueba', false, 'MXN', false, 0, false, 10000, 0, 0, 10000, 10000,
-             now() - make_interval(days => g % ${spreadDays}, mins => g % 600), 'open', 'paid',
-             case when g % 3 = 0 then 'admin' else 'storefront' end
-        from generate_series(1, ${count}) g`;
+             least(now(), ((((now() at time zone st.timezone)::date - g % ${spreadDays})
+                            + make_interval(mins => g % 600)) at time zone st.timezone)),
+             'open', 'paid', case when g % 3 = 0 then 'admin' else 'storefront' end
+        from generate_series(1, ${count}) g, public.stores st
+       where st.id = ${storeId}`;
     await sql`
       insert into public.order_items (store_id, order_id, variant_id, product_id, product_title, product_type,
                                       requires_shipping, unit_price, quantity, discount_allocation, tax_amount,
