@@ -81,7 +81,8 @@ test("la dueña ve «Atención» en pagos y en la API; un miembro sin permisos, 
   const text = (await page.locator("main").textContent()) ?? "";
   expect(text).not.toContain("hooks.example.test");
   expect(text).not.toContain("pruva_");
-  await expect(page.getByRole("button")).toHaveCount(0);
+  // Sin acciones nuevas: los botones del menú del panel no cuentan.
+  await expect(list.getByRole("button")).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
 
   // Un miembro con solo lectura de la tienda no tiene la página.
