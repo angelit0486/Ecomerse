@@ -1,6 +1,8 @@
 import "server-only";
 
 import { revalidateTag, unstable_cache } from "next/cache";
+import { after } from "next/server";
+import { cache } from "react";
 
 import { log } from "@/server/observability/logger";
 
@@ -100,6 +102,79 @@ export async function optionalRead<R>(
   }
 }
 
+/**
+ * Plazo de las lecturas esenciales (tienda, categoría, ficha, listado…). En
+ * producción, con la base en frío, una página de la tienda llegó a esperar los
+ * 30 s del límite de Vercel antes de mostrar el error (registros de Vercel,
+ * 2026-10-29 a 12-11: 222 veces). Con este plazo el comprador ve en segundos la
+ * página «Esta página tardó en cargar», que se reintenta sola, y la consulta
+ * sigue en segundo plano (`after()`) para dejar la caché llena: el reintento
+ * casi siempre sale de la caché. Una lectura que ya está en caché responde en
+ * milisegundos y nunca toca el plazo.
+ */
+export const ESSENTIAL_READ_BUDGET_MS = 8000;
+
+/** Lo más que una página de la tienda espera, sumando sus lecturas en serie. */
+export const PAGE_DATA_BUDGET_MS = 12000;
+
+/** Aunque el presupuesto de la página se haya gastado, una lectura en caché alcanza a salir. */
+const MIN_READ_BUDGET_MS = 1000;
+
+/** Inicio del request (memoizado por request en componentes de servidor). */
+const requestStart = cache(() => ({ at: Date.now() }));
+
+/** La lectura no respondió dentro del plazo; la página muestra el aviso y reintenta. */
+export class StorefrontSlowError extends Error {
+  readonly code = "storefront_slow";
+  constructor(readonly read: string) {
+    super("La tienda tardó en responder.");
+    this.name = "StorefrontSlowError";
+  }
+}
+
+function keepAlive(work: Promise<unknown>): void {
+  try {
+    after(() => work);
+  } catch {
+    // Fuera de un request (pruebas, scripts): no hay a quién mantener vivo.
+  }
+}
+
+/**
+ * Corre una lectura esencial con plazo. Si tarda más, lanza StorefrontSlowError
+ * sin cancelar la consulta: termina en segundo plano y llena la caché. Un error
+ * de la lectura se propaga igual que antes.
+ */
+export async function essentialRead<R>(
+  name: string,
+  read: () => Promise<R>,
+  now: () => number = Date.now,
+): Promise<R> {
+  const elapsed = now() - requestStart().at;
+  const budgetMs = Math.max(
+    MIN_READ_BUDGET_MS,
+    Math.min(ESSENTIAL_READ_BUDGET_MS, PAGE_DATA_BUDGET_MS - elapsed),
+  );
+  const attempt = read();
+  // Si la lectura falla después del plazo, nadie la espera: sin rechazo sin manejar.
+  attempt.catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), budgetMs);
+  });
+  try {
+    const result = await Promise.race([attempt.then((value) => ({ value })), late]);
+    if (result === "late") {
+      keepAlive(attempt);
+      log.warn("storefront.essential_read_slow", { read: name, budget_ms: budgetMs });
+      throw new StorefrontSlowError(name);
+    }
+    return result.value;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Envuelve una lectura pública cuyo primer argumento es el storeId. */
 export function cachedRead<A extends [string, ...unknown[]], R>(
   name: string,
@@ -108,10 +183,12 @@ export function cachedRead<A extends [string, ...unknown[]], R>(
 ): (...args: A) => Promise<R> {
   const resilient = (...args: A) => withConnectionRetry(name, () => read(...args));
   return (...args: A) =>
-    unstable_cache(resilient, ["storefront", name, args[0]], {
-      tags: [storeTag(args[0]), ...extraTags],
-      revalidate: STOREFRONT_TTL_SECONDS,
-    })(...args);
+    essentialRead(name, () =>
+      unstable_cache(resilient, ["storefront", name, args[0]], {
+        tags: [storeTag(args[0]), ...extraTags],
+        revalidate: STOREFRONT_TTL_SECONDS,
+      })(...args),
+    );
 }
 
 /**
