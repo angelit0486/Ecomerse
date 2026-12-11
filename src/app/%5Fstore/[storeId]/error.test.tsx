@@ -1,7 +1,10 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 const { default: StorefrontError } = await import("./error");
 const { default: RootError } = await import("../../error");
@@ -36,5 +39,37 @@ describe("página de error amable de la tienda", () => {
     expect(html).toContain(">Reintentar</button>");
     expect(html).toContain('href="/"');
     expect(html).not.toContain("Código de referencia");
+  });
+});
+
+describe("reintento automático del aviso de la tienda", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    refresh.mockReset();
+    window.sessionStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("vuelve a cargar sola a los 3 s, una sola vez por página y minuto", () => {
+    const reset = vi.fn();
+    const first = render(<StorefrontError error={leak} reset={reset} />);
+    expect(screen.getByText(/La volvemos a cargar en unos segundos/)).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(reset).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    // El mismo error otra vez en la misma página: solo el botón, sin bucle.
+    render(<StorefrontError error={leak} reset={reset} />);
+    expect(screen.getByText(/Vuelve a intentarlo en unos segundos/)).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 /**
  * Error al cargar una página de la tienda (p. ej. la base tardó en responder).
@@ -12,7 +12,33 @@ import { useState, useTransition } from "react";
  * (`router.refresh()` + `reset()`; `reset()` solo repintaría el mismo error) y
  * salidas al inicio y al carrito. Nunca se muestra el mensaje interno; el código
  * de referencia (digest) es el del registro del servidor.
+ *
+ * Reintento automático: una vez por página y por minuto, a los 3 s. La lectura
+ * lenta sigue en el servidor y llena la caché (essentialRead), así que el
+ * reintento casi siempre carga; si no, el aviso queda con su botón.
  */
+const AUTO_RETRY_DELAY_MS = 3000;
+const AUTO_RETRY_WINDOW_MS = 60_000;
+const AUTO_RETRY_KEY = "sf-auto-retry";
+const SAME_MOUNT_MS = 1000;
+
+function claimAutoRetry(path: string, now: number): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(AUTO_RETRY_KEY);
+    const last = raw ? (JSON.parse(raw) as { path?: string; at?: number }) : null;
+    if (last?.path === path && typeof last.at === "number") {
+      // El modo estricto de React monta dos veces seguidas: es el mismo aviso.
+      if (now - last.at < SAME_MOUNT_MS) return true;
+      if (now - last.at < AUTO_RETRY_WINDOW_MS) return false;
+    }
+    window.sessionStorage.setItem(AUTO_RETRY_KEY, JSON.stringify({ path, at: now }));
+    return true;
+  } catch {
+    // Sin sessionStorage (modo privado estricto): sin reintento automático.
+    return false;
+  }
+}
+
 export default function StorefrontError({
   error,
   reset,
@@ -24,6 +50,11 @@ export default function StorefrontError({
   const [pending, startTransition] = useTransition();
   const [tries, setTries] = useState(0);
 
+  // Se decide al montar (no en un efecto): el aviso nace sabiendo si se reintenta solo.
+  const [autoRetry, setAutoRetry] = useState(
+    () => typeof window !== "undefined" && claimAutoRetry(window.location.pathname, Date.now()),
+  );
+
   function retry() {
     setTries((n) => n + 1);
     startTransition(() => {
@@ -32,6 +63,18 @@ export default function StorefrontError({
     });
   }
 
+  useEffect(() => {
+    if (!autoRetry) return;
+    const timer = setTimeout(() => {
+      setAutoRetry(false);
+      startTransition(() => {
+        router.refresh();
+        reset();
+      });
+    }, AUTO_RETRY_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [autoRetry, reset, router]);
+
   return (
     <div role="alert" className="mx-auto max-w-prose space-y-5 py-16 sm:py-24" data-store-error="">
       <h1 className="text-3xl font-semibold leading-[1.05] tracking-tight text-balance sm:text-4xl">
@@ -39,7 +82,10 @@ export default function StorefrontError({
       </h1>
       <p className="text-[var(--sf-muted)]">
         Fue un problema de conexión de nuestro lado, no de tu dispositivo. Tu carrito sigue
-        guardado. Vuelve a intentarlo en unos segundos.
+        guardado.{" "}
+        {autoRetry
+          ? "La volvemos a cargar en unos segundos."
+          : "Vuelve a intentarlo en unos segundos."}
       </p>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <button

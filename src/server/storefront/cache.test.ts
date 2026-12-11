@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const revalidateTag = vi.fn();
 vi.mock("next/cache", () => ({
@@ -6,12 +6,19 @@ vi.mock("next/cache", () => ({
   unstable_cache: (read: unknown) => read,
 }));
 
+const afterSpy = vi.fn();
+vi.mock("next/server", () => ({ after: (fn: unknown) => afterSpy(fn) }));
+
 const warn = vi.fn();
 vi.mock("@/server/observability/logger", () => ({
   log: { warn: (...a: unknown[]) => warn(...a) },
 }));
 
 const {
+  ESSENTIAL_READ_BUDGET_MS,
+  PAGE_DATA_BUDGET_MS,
+  StorefrontSlowError,
+  essentialRead,
   cachedRead,
   invalidateCompliance,
   invalidateStore,
@@ -137,5 +144,90 @@ describe("optionalRead", () => {
     });
     await vi.advanceTimersByTimeAsync(10_000);
     vi.useRealTimers();
+  });
+});
+
+/**
+ * Cuelgues de la tienda (registros de Vercel, 2026-10-29 a 12-11): con la base en
+ * frío, una página esperaba 30 s antes de mostrar el error. Las lecturas
+ * esenciales ahora tienen plazo y la consulta sigue en segundo plano.
+ */
+describe("essentialRead", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    warn.mockReset();
+    afterSpy.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("una lectura rápida (o en caché) sale igual que antes", async () => {
+    await expect(essentialRead("get_category", async () => "ok")).resolves.toBe("ok");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("si tarda más del plazo, lanza StorefrontSlowError y deja la consulta viva con after()", async () => {
+    let finish: (v: string) => void = () => {};
+    const slow = new Promise<string>((resolve) => (finish = resolve));
+    const result = essentialRead("get_category", () => slow).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(ESSENTIAL_READ_BUDGET_MS);
+    const error = await result;
+    expect(error).toBeInstanceOf(StorefrontSlowError);
+    expect((error as InstanceType<typeof StorefrontSlowError>).read).toBe("get_category");
+    expect(warn).toHaveBeenCalledWith("storefront.essential_read_slow", {
+      read: "get_category",
+      budget_ms: ESSENTIAL_READ_BUDGET_MS,
+    });
+    expect(afterSpy).toHaveBeenCalledTimes(1);
+    finish("tarde");
+  });
+
+  it("un error de la consulta se propaga sin cambiar (no se disfraza de lentitud)", async () => {
+    const boom = Object.assign(new Error("statement timeout"), { code: "57014" });
+    await expect(essentialRead("get_product", () => Promise.reject(boom))).rejects.toBe(boom);
+    expect(afterSpy).not.toHaveBeenCalled();
+  });
+
+  it("una lectura que falla después del plazo no deja un rechazo sin manejar", async () => {
+    let fail: (e: Error) => void = () => {};
+    const slow = new Promise<string>((_, reject) => (fail = reject));
+    const result = essentialRead("get_home", () => slow).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(ESSENTIAL_READ_BUDGET_MS);
+    expect(await result).toBeInstanceOf(StorefrontSlowError);
+    fail(new Error("tarde"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("el plazo se acorta con lo que la página ya esperó, sin bajar de 1 s", async () => {
+    const start = Date.now();
+    const never = () => new Promise<string>(() => {});
+    const late = essentialRead(
+      "get_store_public",
+      never,
+      () => start + PAGE_DATA_BUDGET_MS - 2000,
+    ).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await late).toBeInstanceOf(StorefrontSlowError);
+    expect(warn).toHaveBeenLastCalledWith("storefront.essential_read_slow", {
+      read: "get_store_public",
+      budget_ms: 2000,
+    });
+    const spent = essentialRead(
+      "get_category",
+      never,
+      () => start + PAGE_DATA_BUDGET_MS + 5000,
+    ).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await spent).toBeInstanceOf(StorefrontSlowError);
+    expect(warn).toHaveBeenLastCalledWith("storefront.essential_read_slow", {
+      read: "get_category",
+      budget_ms: 1000,
+    });
+  });
+
+  it("cachedRead pasa por el plazo", async () => {
+    const read = cachedRead("get_brand", async (storeId: string) => `marca de ${storeId}`);
+    await expect(read("tienda-1")).resolves.toBe("marca de tienda-1");
   });
 });
